@@ -60,7 +60,14 @@ fun Cover(url: String?, source: Source?, modifier: Modifier = Modifier) {
 
 /** A cover card with the title over a dark fade at the bottom. */
 @Composable
-fun MangaCard(title: String, cover: String?, source: Source?, subtitle: String? = null, modifier: Modifier = Modifier) {
+fun MangaCard(
+    title: String,
+    cover: String?,
+    source: Source?,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    badge: String? = null,
+) {
     Box(
         modifier
             .fillMaxWidth()
@@ -73,6 +80,20 @@ fun MangaCard(title: String, cover: String?, source: Source?, subtitle: String? 
                 .fillMaxSize()
                 .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))),
         )
+        if (badge != null) {
+            Text(
+                badge,
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
         Column(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
             Text(
                 title,

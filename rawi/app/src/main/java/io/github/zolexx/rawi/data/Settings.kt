@@ -11,6 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class ThemeMode(val label: String) { SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark") }
 
+/** App-wide text size; scales every screen's text. */
+enum class TextSize(val label: String, val scale: Float) {
+    NORMAL("Normal", 1f),
+    LARGE("Large", 1.15f),
+    HUGE("Extra large", 1.3f),
+}
+
 enum class ReadingMode(val label: String) {
     WEBTOON("Vertical scroll (webtoon)"),
     PAGED_LTR("Pages, left to right"),
@@ -48,8 +55,10 @@ class Settings(context: Context) {
     val palette = enum("palette", Palette.RAWI)
     val themeMode = enum("theme_mode", ThemeMode.SYSTEM)
     val pureBlack = bool("pure_black", false)
+    val textSize = enum("text_size", TextSize.LARGE)
 
     val readingMode = enum("reading_mode", ReadingMode.WEBTOON)
+    val keepScreenOn = bool("keep_screen_on", true)
 
     val translateOn = bool("translate_on", true)
     val translateSource = enum("translate_source", TranslateSource.AUTO)

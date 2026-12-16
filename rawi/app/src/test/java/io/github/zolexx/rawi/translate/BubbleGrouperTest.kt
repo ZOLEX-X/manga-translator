@@ -21,6 +21,25 @@ class BubbleGrouperTest {
     }
 
     @Test
+    fun `a nearby line in a much bigger letter size stays separate`() {
+        val bubbles = BubbleGrouper.group(
+            listOf(
+                OcrLine("whoa.. yui!", Box(100f, 100f, 200f, 120f)),
+                OcrLine("BOOM", Box(90f, 124f, 300f, 184f)),
+            ),
+        )
+        bubbles.size shouldBe 2
+    }
+
+    @Test
+    fun `tilted, unsure and letterless lines are not translated`() {
+        BubbleGrouper.usable(OcrLine("Wait for me", Box(0f, 0f, 200f, 20f), confidence = 0.9f)) shouldBe true
+        BubbleGrouper.usable(OcrLine("You've grown", Box(0f, 0f, 200f, 20f), angle = 35f)) shouldBe false
+        BubbleGrouper.usable(OcrLine("zzkt", Box(0f, 0f, 200f, 20f), confidence = 0.2f)) shouldBe false
+        BubbleGrouper.usable(OcrLine("!?", Box(0f, 0f, 30f, 20f))) shouldBe false
+    }
+
+    @Test
     fun `vertical columns read right to left without spaces`() {
         val bubble = BubbleGrouper.group(
             listOf(
@@ -48,5 +67,13 @@ class BubbleGrouperTest {
 
         val line = OcrLine("x", Box(0f, 1440f, 50f, 1460f))
         BubbleGrouper.dedupe(listOf(listOf(line), listOf(line), emptyList()), tiles, 200).size shouldBe 1
+    }
+
+    @Test
+    fun `short single words and stretched letters over art look like sound effects`() {
+        listOf("WHISH", "BAM", "WHOOOSH", "ドドド").forEach { BubbleGrouper.looksLikeSoundEffect(it) shouldBe true }
+        listOf("IMPOSSIBLE", "RYOUTA!?", "WHAT WERE MY TEN YEARS FOR", "Yes.").forEach {
+            BubbleGrouper.looksLikeSoundEffect(it) shouldBe false
+        }
     }
 }

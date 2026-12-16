@@ -9,9 +9,12 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zolexx.rawi.Rawi
@@ -127,5 +130,9 @@ fun RawiTheme(content: @Composable () -> Unit) {
     } else {
         palette.scheme(dark, pureBlack)
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    val textSize by Rawi.settings.textSize.state.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textSize.scale)) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }

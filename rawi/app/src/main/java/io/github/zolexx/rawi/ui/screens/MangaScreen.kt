@@ -1,6 +1,8 @@
 package io.github.zolexx.rawi.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,12 +20,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,6 +110,12 @@ fun MangaScreen(ref: MangaRef) {
     val saved = Rawi.library.isSaved(ref)
     val progress = Rawi.library.progress(ref)
     val read = Rawi.library.readChapters(ref)
+    var chapterMenu by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(chapters, saved) {
+        val list = chapters ?: return@LaunchedEffect
+        if (saved) withContext(Dispatchers.IO) { Rawi.library.setChapters(ref, list.map { it.url }) }
+    }
 
     fun open(index: Int, page: Int = 0) {
         val list = chapters ?: return
@@ -192,8 +203,9 @@ fun MangaScreen(ref: MangaRef) {
                 }
                 else -> {
                     item {
+                        val unread = list.count { it.url !in read }
                         Text(
-                            "${list.size} chapters",
+                            "${list.size} chapters" + if (unread in 1 until list.size) " · $unread unread" else "",
                             Modifier.padding(start = 16.dp, top = 16.dp),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
@@ -201,18 +213,50 @@ fun MangaScreen(ref: MangaRef) {
                     }
                     itemsIndexed(list, key = { i, c -> c.url + i }) { i, chapter ->
                         val isRead = chapter.url in read
-                        ListItem(
-                            headlineContent = { Text(chapter.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = {
-                                val parts = listOfNotNull(
-                                    chapter.date_upload.takeIf { it > 0 }?.let { DateFormat.getDateInstance().format(Date(it)) },
-                                    chapter.scanlator?.takeIf { it.isNotBlank() },
-                                    if (progress?.chapterUrl == chapter.url && !isRead) "Page ${progress.page + 1}" else null,
+                        Box {
+                            ListItem(
+                                headlineContent = { Text(chapter.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = {
+                                    val parts = listOfNotNull(
+                                        if (isRead) "Read" else null,
+                                        chapter.date_upload.takeIf { it > 0 }?.let { DateFormat.getDateInstance().format(Date(it)) },
+                                        chapter.scanlator?.takeIf { it.isNotBlank() },
+                                        if (progress?.chapterUrl == chapter.url && !isRead) "Page ${progress.page + 1}" else null,
+                                    )
+                                    if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
+                                },
+                                trailingContent = {
+                                    if (isRead) Icon(Icons.Default.CheckCircle, "Read", tint = MaterialTheme.colorScheme.primary)
+                                },
+                                modifier = Modifier
+                                    .alpha(if (isRead) 0.55f else 1f)
+                                    .combinedClickable(onLongClick = { chapterMenu = i }) { open(i) },
+                            )
+                            DropdownMenu(chapterMenu == i, { chapterMenu = null }) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isRead) "Mark as unread" else "Mark as read") },
+                                    onClick = {
+                                        Rawi.library.markRead(ref, listOf(chapter.url), !isRead)
+                                        chapterMenu = null
+                                    },
                                 )
-                                if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
-                            },
-                            modifier = Modifier.alpha(if (isRead) 0.5f else 1f).clickable { open(i) },
-                        )
+                                // Sources list chapters newest first, so older ones come after this one.
+                                DropdownMenuItem(
+                                    text = { Text("Mark this and older as read") },
+                                    onClick = {
+                                        Rawi.library.markRead(ref, list.drop(i).map { it.url }, true)
+                                        chapterMenu = null
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Mark this and newer as unread") },
+                                    onClick = {
+                                        Rawi.library.markRead(ref, list.take(i + 1).map { it.url }, false)
+                                        chapterMenu = null
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

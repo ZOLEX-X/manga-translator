@@ -56,6 +56,7 @@ import io.github.zolexx.rawi.BuildConfig
 import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.data.Pref
 import io.github.zolexx.rawi.data.ReadingMode
+import io.github.zolexx.rawi.data.TextSize
 import io.github.zolexx.rawi.data.ThemeMode
 import io.github.zolexx.rawi.translate.AiProvider
 import io.github.zolexx.rawi.translate.TranslateEngine
@@ -98,14 +99,19 @@ fun SettingsScreen() {
                 }
             }
             item { SwitchRow("Pure black dark theme", "Saves battery on OLED screens", pureBlack) { s.pureBlack.set(it) } }
+            item { ChoiceRow("Text size", s.textSize, TextSize.entries) { it.label } }
 
             item { Header("Reading") }
             item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
+            item {
+                val keepOn by s.keepScreenOn.state.collectAsState()
+                SwitchRow("Keep screen on while reading", null, keepOn) { s.keepScreenOn.set(it) }
+            }
 
             item { Header("Translation") }
             item {
                 val on by s.translateOn.state.collectAsState()
-                SwitchRow("Translate pages", "Translate each chapter as you read. Also on the reader's top bar.", on) {
+                SwitchRow("Translate pages", "Translate each chapter as you read. Also in the reader's menu.", on) {
                     s.translateOn.set(it)
                 }
             }
@@ -155,7 +161,7 @@ private fun Header(text: String) {
     Text(
         text,
         Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.titleSmall,
+        style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
     )
 }
@@ -163,10 +169,10 @@ private fun Header(text: String) {
 @Composable
 private fun ThemeSwatch(palette: Palette, selected: Boolean, dark: Boolean, onClick: () -> Unit) {
     val colors = palette.scheme(dark, pureBlack = false)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(76.dp).clickable(onClick = onClick)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable(onClick = onClick)) {
         Box(
             Modifier
-                .size(width = 64.dp, height = 92.dp)
+                .size(width = 72.dp, height = 104.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.background)
                 .border(
@@ -186,12 +192,12 @@ private fun ThemeSwatch(palette: Palette, selected: Boolean, dark: Boolean, onCl
                 if (selected) Icon(Icons.Default.Check, null, Modifier.size(12.dp), tint = colors.onTertiary)
             }
         }
-        Text(palette.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+        Text(palette.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = subtitle?.let { { Text(it) } },
@@ -201,7 +207,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 }
 
 @Composable
-private fun <T> ChoiceRow(
+internal fun <T> ChoiceRow(
     title: String,
     pref: Pref<T>,
     options: List<T>,
@@ -243,7 +249,7 @@ private fun <T> ChoiceRow(
 }
 
 @Composable
-private fun TextRow(title: String, pref: Pref<String>, hint: String, secret: Boolean = false, singleLine: Boolean = true) {
+internal fun TextRow(title: String, pref: Pref<String>, hint: String, secret: Boolean = false, singleLine: Boolean = true) {
     val value by pref.state.collectAsState()
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         OutlinedTextField(

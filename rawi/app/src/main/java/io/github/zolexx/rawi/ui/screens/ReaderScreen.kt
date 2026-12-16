@@ -37,16 +37,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -75,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,9 +88,13 @@ import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.data.ReadingMode
 import io.github.zolexx.rawi.reader.ChapterLoader
 import io.github.zolexx.rawi.reader.ImageSlices
+import io.github.zolexx.rawi.translate.AiProvider
 import io.github.zolexx.rawi.translate.ChapterTranslator
 import io.github.zolexx.rawi.translate.TranslateConfig
+import io.github.zolexx.rawi.translate.TranslateEngine
 import io.github.zolexx.rawi.translate.TranslateIcon
+import io.github.zolexx.rawi.translate.TranslateSource
+import io.github.zolexx.rawi.translate.TranslateTarget
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.Message
 import io.github.zolexx.rawi.ui.Screen
@@ -118,6 +124,8 @@ fun ReaderScreen(screen: Screen.Reader) {
     var attempt by remember(chapterIndex) { mutableIntStateOf(0) }
     var current by remember(chapterIndex) { mutableIntStateOf(if (chapterIndex == screen.index) screen.page else 0) }
     var menu by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }
+    var finished by remember(chapterIndex) { mutableStateOf(false) }
     var seek by remember(chapterIndex) { mutableStateOf<Int?>(null) }
     val mode by Rawi.settings.readingMode.state.collectAsState()
 
@@ -126,7 +134,8 @@ fun ReaderScreen(screen: Screen.Reader) {
     val engine by Rawi.settings.translateEngine.state.collectAsState()
     val target by Rawi.settings.translateTarget.state.collectAsState()
     val sourceLang by Rawi.settings.translateSource.state.collectAsState()
-    val translator = remember(chapterIndex, translateOn, engine, target, sourceLang) {
+    val provider by Rawi.settings.aiProvider.state.collectAsState()
+    val translator = remember(chapterIndex, translateOn, engine, target, sourceLang, provider) {
         if (!translateOn) null else ChapterTranslator(
             context, scope, loader, TranslateConfig.current(screen.ref.seriesId, source.lang),
         )
@@ -148,14 +157,20 @@ fun ReaderScreen(screen: Screen.Reader) {
             error = e.message ?: e.javaClass.simpleName
         }
     }
-    LaunchedEffect(current, pages) {
+    LaunchedEffect(current, pages, finished) {
         translator?.focus = current
         val count = pages?.size ?: return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            Rawi.library.saveProgress(screen.ref, chapter.url, chapter.name, current, finished = current >= count - 1)
+            Rawi.library.saveProgress(screen.ref, chapter.url, chapter.name, current, finished = finished || current >= count - 1)
         }
     }
     ImmersiveMode(!menu)
+    val keepScreenOn by Rawi.settings.keepScreenOn.state.collectAsState()
+    val view = LocalView.current
+    DisposableEffect(keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
 
     val hasNext = chapterIndex > 0
     val hasPrev = chapterIndex < screen.chapters.lastIndex
@@ -223,11 +238,13 @@ fun ReaderScreen(screen: Screen.Reader) {
                 mode == ReadingMode.WEBTOON -> WebtoonReader(
                     list.size, loader, translator, current, seek,
                     onPage = { current = it },
+                    onFinished = { finished = true },
                     footer = { ChapterEnd(hasNext, hasPrev, ::goNext, ::goPrev) },
                 )
                 else -> PagedReader(
                     list.size, loader, translator, current, seek, rtl = mode == ReadingMode.PAGED_RTL,
                     onPage = { current = it },
+                    onFinished = { finished = true },
                     footer = { ChapterEnd(hasNext, hasPrev, ::goNext, ::goPrev) },
                 )
             }
@@ -243,6 +260,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                 subtitle = chapter.name + (list?.let { "  ·  ${current + 1} / ${it.size}" } ?: ""),
                 translateOn = translateOn,
                 onBack = { nav.pop() },
+                onSettings = { sheet = true },
             )
         }
         AnimatedVisibility(menu && list != null, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
@@ -257,6 +275,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             )
         }
     }
+    if (sheet) ReaderSettingsSheet { sheet = false }
 }
 
 @Composable
@@ -278,12 +297,17 @@ private fun WebtoonReader(
     start: Int,
     seek: Int?,
     onPage: (Int) -> Unit,
+    onFinished: () -> Unit,
     footer: @Composable () -> Unit,
 ) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start.coerceIn(0, count - 1))
     LaunchedEffect(seek) { seek?.let { state.scrollToItem(it.coerceIn(0, count - 1)) } }
     LaunchedEffect(state) {
         snapshotFlow { state.firstVisibleItemIndex }.collect { if (it < count) onPage(it) }
+    }
+    // The chapter counts as read once its end footer scrolls into view.
+    LaunchedEffect(state) {
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.any { it.index == count } }.collect { if (it) onFinished() }
     }
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
         items(count, key = { it }) { index -> PageView(index, loader, translator, Modifier.fillMaxWidth()) }
@@ -300,12 +324,16 @@ private fun PagedReader(
     seek: Int?,
     rtl: Boolean,
     onPage: (Int) -> Unit,
+    onFinished: () -> Unit,
     footer: @Composable () -> Unit,
 ) {
     val state = rememberPagerState(initialPage = start.coerceIn(0, count - 1)) { count + 1 }
     LaunchedEffect(seek) { seek?.let { state.scrollToPage(it.coerceIn(0, count - 1)) } }
     LaunchedEffect(state) {
-        snapshotFlow { state.currentPage }.collect { if (it < count) onPage(it) }
+        snapshotFlow { state.currentPage }.collect {
+            if (it < count) onPage(it)
+            if (it >= count - 1) onFinished()
+        }
     }
     HorizontalPager(state, Modifier.fillMaxSize(), reverseLayout = rtl, beyondViewportPageCount = 1) { index ->
         if (index == count) {
@@ -382,7 +410,9 @@ private fun ChapterEnd(hasNext: Boolean, hasPrev: Boolean, onNext: () -> Unit, o
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("End of chapter", color = Color.White, style = MaterialTheme.typography.titleMedium)
+        Icon(Icons.Default.CheckCircle, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+        Text("Chapter finished", color = Color.White, style = MaterialTheme.typography.titleMedium)
+        Text("Marked as read", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
         if (hasNext) Button(onNext) { Text("Next chapter") } else Text("No newer chapter", color = Color.White.copy(alpha = 0.7f))
         if (hasPrev) OutlinedButton(onPrev) { Text("Previous chapter") }
     }
@@ -392,9 +422,10 @@ private fun ChapterEnd(hasNext: Boolean, hasPrev: Boolean, onNext: () -> Unit, o
 private fun TranslationBar(translator: ChapterTranslator, modifier: Modifier) {
     val status by translator.status.collectAsState()
     var hidden by remember(translator) { mutableStateOf(false) }
-    LaunchedEffect(status.finished) {
+    LaunchedEffect(status.finished, status.failed) {
         hidden = false
-        if (status.finished) {
+        // A bar with failed pages stays up so its Retry button can be used.
+        if (status.finished && status.failed == 0) {
             delay(4000)
             hidden = true
         }
@@ -421,7 +452,11 @@ private fun TranslationBar(translator: ChapterTranslator, modifier: Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(TranslateIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
-                Text(text, style = MaterialTheme.typography.labelLarge)
+                Text(text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+                if (status.finished && status.failed > 0) {
+                    TextButton({ translator.retryFailed() }) { Text("Retry") }
+                    TextButton({ hidden = true }) { Text("Hide") }
+                }
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
@@ -444,8 +479,7 @@ private fun TranslationBar(translator: ChapterTranslator, modifier: Modifier) {
 }
 
 @Composable
-private fun TopMenu(title: String, subtitle: String, translateOn: Boolean, onBack: () -> Unit) {
-    var modeMenu by remember { mutableStateOf(false) }
+private fun TopMenu(title: String, subtitle: String, translateOn: Boolean, onBack: () -> Unit, onSettings: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
@@ -459,20 +493,7 @@ private fun TopMenu(title: String, subtitle: String, translateOn: Boolean, onBac
             FilledIconToggleButton(checked = translateOn, onCheckedChange = { Rawi.settings.translateOn.set(it) }) {
                 Icon(TranslateIcon, if (translateOn) "Stop translating" else "Translate")
             }
-            Box {
-                IconButton({ modeMenu = true }) { Icon(Icons.Default.Menu, "Reading mode") }
-                DropdownMenu(modeMenu, { modeMenu = false }) {
-                    ReadingMode.entries.forEach { mode ->
-                        DropdownMenuItem(
-                            text = { Text(mode.label) },
-                            onClick = {
-                                Rawi.settings.readingMode.set(mode)
-                                modeMenu = false
-                            },
-                        )
-                    }
-                }
-            }
+            IconButton(onSettings) { Icon(Icons.Default.Settings, "Reader settings") }
         }
     }
 }
@@ -502,6 +523,29 @@ private fun BottomMenu(
             )
             Text("$count", style = MaterialTheme.typography.labelMedium)
             IconButton(onNext, enabled = hasNext) { Icon(Icons.Default.KeyboardArrowRight, "Next chapter") }
+        }
+    }
+}
+
+/** Translation and reading choices, changeable without leaving the chapter. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReaderSettingsSheet(onDismiss: () -> Unit) {
+    val s = Rawi.settings
+    val on by s.translateOn.state.collectAsState()
+    val engine by s.translateEngine.state.collectAsState()
+    val keepOn by s.keepScreenOn.state.collectAsState()
+    ModalBottomSheet(onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Text("Translation", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+            SwitchRow("Translate pages", "Off shows the original pages", on) { s.translateOn.set(it) }
+            ChoiceRow("Translate into", s.translateTarget, TranslateTarget.entries) { it.label }
+            ChoiceRow("Comic language", s.translateSource, TranslateSource.entries) { it.label }
+            ChoiceRow("Translator", s.translateEngine, TranslateEngine.entries, { it.note }) { it.label }
+            if (engine == TranslateEngine.AI) ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label }
+            Text("Reading", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+            ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label }
+            SwitchRow("Keep screen on", null, keepOn) { s.keepScreenOn.set(it) }
         }
     }
 }

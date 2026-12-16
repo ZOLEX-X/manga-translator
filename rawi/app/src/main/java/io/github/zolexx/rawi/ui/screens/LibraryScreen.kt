@@ -73,6 +73,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                     source,
                     subtitle = Rawi.library.progress(manga)?.chapterName ?: source?.name ?: "Source not installed",
                     modifier = Modifier.clickable { nav.push(Screen.Manga(manga)) },
+                    badge = Rawi.library.unread(manga)?.takeIf { it > 0 }?.toString(),
                 )
             }
         }

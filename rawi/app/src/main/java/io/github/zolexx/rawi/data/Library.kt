@@ -36,7 +36,13 @@ private data class LibraryData(
     val saved: List<MangaRef> = emptyList(),
     val progress: Map<String, Progress> = emptyMap(),
     val readChapters: Map<String, Set<String>> = emptyMap(),
+    /** Chapter URLs of saved series as last seen, to count unread chapters. */
+    val chapters: Map<String, List<String>> = emptyMap(),
+    /** Series shown in History; removing one from History keeps its progress. */
+    val seen: Map<String, MangaRef> = emptyMap(),
 )
+
+data class HistoryEntry(val manga: MangaRef, val progress: Progress)
 
 /** The user's saved series and reading progress, in one small JSON file. */
 class Library(context: Context) {
@@ -72,12 +78,37 @@ class Library(context: Context) {
 
     fun readChapters(manga: MangaRef): Set<String> = data.value.readChapters[manga.key].orEmpty()
 
+    /** Unread chapters of a series, or null until its chapter list has been loaded once. */
+    fun unread(manga: MangaRef): Int? = data.value.chapters[manga.key]?.let { urls ->
+        val read = readChapters(manga)
+        urls.count { it !in read }
+    }
+
+    fun setChapters(manga: MangaRef, urls: List<String>) {
+        if (data.value.chapters[manga.key] != urls) update { it.copy(chapters = it.chapters + (manga.key to urls)) }
+    }
+
+    fun markRead(manga: MangaRef, urls: Collection<String>, read: Boolean) = update { d ->
+        val old = d.readChapters[manga.key].orEmpty()
+        d.copy(readChapters = d.readChapters + (manga.key to if (read) old + urls else old - urls.toSet()))
+    }
+
+    /** Series read, most recent first. */
+    fun history(): List<HistoryEntry> = data.value.let { d ->
+        d.seen.mapNotNull { (key, manga) -> d.progress[key]?.let { HistoryEntry(manga, it) } }.sortedByDescending { it.progress.at }
+    }
+
+    fun removeHistory(manga: MangaRef) = update { it.copy(seen = it.seen - manga.key) }
+
+    fun clearHistory() = update { it.copy(seen = emptyMap()) }
+
     fun saveProgress(manga: MangaRef, chapterUrl: String, chapterName: String, page: Int, finished: Boolean) =
         update { d ->
             val read = d.readChapters[manga.key].orEmpty().let { if (finished) it + chapterUrl else it }
             d.copy(
                 progress = d.progress + (manga.key to Progress(chapterUrl, chapterName, page, System.currentTimeMillis())),
                 readChapters = d.readChapters + (manga.key to read),
+                seen = d.seen + (manga.key to manga),
                 // Saved series move to the top when read.
                 saved = d.saved.sortedByDescending { it.key == manga.key },
             )

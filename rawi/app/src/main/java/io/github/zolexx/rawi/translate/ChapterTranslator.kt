@@ -64,12 +64,19 @@ class ChapterTranslator(
     var focus: Int = 0
 
     private var job: Job? = null
-    private val failed = mutableSetOf<Int>()
+    private val failed: MutableSet<Int> = java.util.Collections.synchronizedSet(mutableSetOf())
     private val eta = Eta()
 
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch(Dispatchers.Default) { run() }
+    }
+
+    /** Tries the pages that failed again, e.g. after the network came back. */
+    fun retryFailed() {
+        failed.clear()
+        _status.update { it.copy(failed = 0, note = null) }
+        start()
     }
 
     fun stop() {
@@ -93,16 +100,8 @@ class ChapterTranslator(
                 delay(COOL_DOWN_MS)
             }
             _status.update { it.copy(cooling = false) }
-            val started = System.currentTimeMillis()
             try {
-                val original = loader.bytes(next)
-                val key = cache.key(Buffer().write(original), config.cacheKey)
-                if (cache.get(key) == null) {
-                    val result = PageTranslator.translate(original, config)
-                    cache.put(key, result.image?.let { Buffer().write(it) })
-                    result.note?.let { note -> _status.update { it.copy(note = note) } }
-                    eta.add(System.currentTimeMillis() - started)
-                }
+                val key = retryOnce { translatePage(next) }
                 _ready.update { it + (next to key) }
             } catch (e: CancellationException) {
                 throw e
@@ -116,6 +115,30 @@ class ChapterTranslator(
             if (config.engine == TranslateEngine.OFFLINE) delay(OFFLINE_REST_MS)
         }
         _status.update { it.copy(running = false, cooling = false, etaMs = 0) }
+    }
+
+    /** Translates page [index] into the cache, if it isn't there yet, and returns its cache key. */
+    private suspend fun translatePage(index: Int): String {
+        val original = loader.bytes(index)
+        val key = cache.key(Buffer().write(original), config.cacheKey)
+        if (cache.get(key) == null) {
+            val started = System.currentTimeMillis()
+            val result = PageTranslator.translate(original, config)
+            eta.add(System.currentTimeMillis() - started)
+            cache.put(key, result.image?.let { Buffer().write(it) })
+            result.note?.let { note -> _status.update { it.copy(note = note) } }
+        }
+        return key
+    }
+
+    // A dropped connection or a busy server is usually gone a moment later.
+    private suspend fun <T> retryOnce(block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        delay(RETRY_DELAY_MS)
+        block()
     }
 
     /** The first page from the one on screen onward that isn't done, then any page before it. */
@@ -139,6 +162,7 @@ class ChapterTranslator(
     companion object {
         private const val COOL_DOWN_MS = 10_000L
         private const val OFFLINE_REST_MS = 400L
+        private const val RETRY_DELAY_MS = 1500L
         val cache by lazy { TranslationCache(File(Rawi.app.cacheDir, "translated")) }
     }
 }

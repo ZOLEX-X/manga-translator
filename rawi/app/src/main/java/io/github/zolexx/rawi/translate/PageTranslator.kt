@@ -90,7 +90,7 @@ class PageResult(val image: ByteArray?, val note: String? = null)
  */
 object PageTranslator {
 
-    const val VERSION = 1
+    const val VERSION = 2
     private const val TAG = "PageTranslator"
 
     // A webtoon strip is read in slices, so OCR sees text at a readable size.
@@ -113,9 +113,10 @@ object PageTranslator {
         val bitmap = cpu.withLock { decode(page) } ?: return PageResult(null)
         try {
             val bubbles = cpu.withLock {
-                BubbleGrouper.group(recognize(bitmap, config.source.script))
-                    // Text over artwork, not a flat bubble, is a sound effect or a sign: it stays as drawn.
-                    .filter { sampleBackground(bitmap, it.box).second >= MIN_FLAT_SHARE }
+                BubbleGrouper.group(recognize(bitmap, config.source.script).filter(BubbleGrouper::usable))
+                    // Text over artwork or screentone still gets translated, drawn in a caption box.
+                    .onEach { it.flat = sampleBackground(bitmap, it.box).second >= MIN_FLAT_SHARE }
+                    .filterNot { !it.flat && BubbleGrouper.looksLikeSoundEffect(it.text) }
             }
             if (bubbles.isEmpty()) return PageResult(null)
             val crops = if (online?.wantsImages == true) bubbles.map { cropForAi(bitmap, it.box) } else null
@@ -232,6 +233,8 @@ object PageTranslator {
                 OcrLine(
                     line.text,
                     Box(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat()).offsetY(tile.top.toFloat()),
+                    confidence = line.confidence,
+                    angle = line.angle,
                 )
             }
         }
@@ -284,10 +287,12 @@ object PageTranslator {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         for (bubble in bubbles) {
             if (bubble.translation.isBlank()) continue
-            val background = sampleBackground(bitmap, bubble.box).first
+            // Over art the sampled color is noise, so the caption gets a clean white box.
+            val background = if (bubble.flat) sampleBackground(bitmap, bubble.box).first else Color.WHITE
             fill.color = background
-            val cover = bubble.box.inflate(4f)
-            canvas.drawRoundRect(RectF(cover.left, cover.top, cover.right, cover.bottom), 6f, 6f, fill)
+            val cover = bubble.box.inflate(if (bubble.flat) 4f else 8f)
+            val radius = if (bubble.flat) 6f else 14f
+            canvas.drawRoundRect(RectF(cover.left, cover.top, cover.right, cover.bottom), radius, radius, fill)
             val area = textArea(bubble)
             val ink = if (ColorUtils.calculateLuminance(background) > 0.45) Color.BLACK else Color.WHITE
             val layout = fitText(bubble.translation, area.width.toInt(), area.height, rtl, ink)

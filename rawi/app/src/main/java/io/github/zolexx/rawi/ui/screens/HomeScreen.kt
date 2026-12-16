@@ -18,9 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.zolexx.rawi.ui.HistoryIcon
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     LIBRARY("Library", Icons.Default.Home),
+    HISTORY("History", HistoryIcon),
     BROWSE("Browse", Icons.Default.Search),
     SETTINGS("Settings", Icons.Default.Settings),
 }
@@ -49,7 +51,8 @@ fun HomeScreen() {
     ) { padding ->
         Box(Modifier.padding(bottom = padding.calculateBottomPadding())) {
             when (Tab.entries[tab]) {
-                Tab.LIBRARY -> LibraryScreen { tab = 1; lastTab = 1 }
+                Tab.LIBRARY -> LibraryScreen { tab = Tab.BROWSE.ordinal; lastTab = tab }
+                Tab.HISTORY -> HistoryScreen()
                 Tab.BROWSE -> BrowseScreen()
                 Tab.SETTINGS -> SettingsScreen()
             }

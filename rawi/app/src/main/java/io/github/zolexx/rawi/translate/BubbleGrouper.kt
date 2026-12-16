@@ -1,5 +1,6 @@
 package io.github.zolexx.rawi.translate
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -17,14 +18,20 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
     ) = Box(min(left, other.left), min(top, other.top), max(right, other.right), max(bottom, other.bottom))
 }
 
-/** One line of text found by OCR, in page pixels. */
-data class OcrLine(val text: String, val box: Box) {
+/** One line of text found by OCR, in page pixels, with OCR's confidence (0 to 1) and tilt in degrees. */
+data class OcrLine(val text: String, val box: Box, val confidence: Float = 1f, val angle: Float = 0f) {
     /** A vertical CJK column, common in Japanese manga. */
     val isVertical get() = box.height > box.width * 1.5f
+
+    /** Line thickness: height of a horizontal line, width of a vertical column. */
+    val thickness get() = if (isVertical) box.width else box.height
 }
 
 class Bubble(val text: String, val box: Box, val vertical: Boolean) {
     var translation: String = ""
+
+    /** Sits on a plain bubble or box; otherwise the translation gets a caption box over the art. */
+    var flat: Boolean = true
 }
 
 /** A horizontal slice of a tall page, so OCR sees webtoon text at a readable size. */
@@ -37,6 +44,8 @@ object BubbleGrouper {
      * Uses distance only, no bubble shape, so text over busy art may group oddly.
      */
     fun group(lines: List<OcrLine>, gapFactor: Float = 0.6f): List<Bubble> {
+        // Lines of one bubble share a letter size; a nearby sound effect or sign usually doesn't.
+        fun similarSize(a: OcrLine, b: OcrLine) = max(a.thickness, b.thickness) <= min(a.thickness, b.thickness) * 1.7f
         val parent = IntArray(lines.size) { it }
         fun find(i: Int): Int {
             if (parent[i] != i) parent[i] = find(parent[i])
@@ -50,6 +59,7 @@ object BubbleGrouper {
         for (i in lines.indices) {
             for (j in i + 1 until lines.size) {
                 if (lines[i].isVertical != lines[j].isVertical) continue
+                if (!similarSize(lines[i], lines[j])) continue
                 if (grown(lines[i]).overlaps(grown(lines[j]))) parent[find(i)] = find(j)
             }
         }
@@ -74,6 +84,32 @@ object BubbleGrouper {
             }
             .sortedBy { it.box.top }
     }
+
+    /**
+     * Whether OCR's line is worth translating. Sound effects are drawn tilted and stylized, so OCR
+     * reads them tilted or with low confidence; lines with no letters need no translation.
+     */
+    fun usable(line: OcrLine): Boolean =
+        line.text.any(Char::isLetter) &&
+            (line.confidence <= 0f || line.confidence >= MIN_CONFIDENCE) &&
+            (line.isVertical || abs(line.angle) <= MAX_ANGLE)
+
+    /**
+     * A guess that text drawn over art is a sound effect ("WHOOSH", "BAM", "ドドド"): one short word
+     * without sentence punctuation, or a letter repeated three times. Used only off plain bubbles.
+     */
+    fun looksLikeSoundEffect(text: String): Boolean {
+        val t = text.trim()
+        val oneWord = t.split(whitespace).size == 1
+        val short = t.count(Char::isLetter) <= 5 && t.none { it in "?!.,…？！。、" }
+        return oneWord && (short || repeated.containsMatchIn(t))
+    }
+
+    private val whitespace = Regex("\\s+")
+    private val repeated = Regex("(\\p{L})\\1\\1", RegexOption.IGNORE_CASE)
+
+    private const val MIN_CONFIDENCE = 0.4f
+    private const val MAX_ANGLE = 15f
 
     private val cjk = Regex("[\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef]")
     private val hangul = Regex("[\\uac00-\\ud7af]")
