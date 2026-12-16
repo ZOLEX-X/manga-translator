@@ -80,15 +80,54 @@ fun BrowseScreen() {
     }
 }
 
+/** Languages every reader sees: sources that cover many languages at once. */
+private val MULTI = setOf("all", "mul", "", "other", "und")
+
+fun chosenLanguages(pref: String): Set<String> = pref.split(',').map(String::trim).filter(String::isNotEmpty).toSet()
+
+/** A source or extension language passes when it is picked, or its base language is ("es-419" for "es"). */
+fun languageShown(lang: String, chosen: Set<String>): Boolean =
+    chosen.isEmpty() || lang in MULTI || lang in chosen || lang.substringBefore('-') in chosen
+
+@Composable
+private fun LanguageChips(languages: List<String>, chosen: Set<String>) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            FilterChip(chosen.isEmpty(), { Rawi.settings.sourceLangs.set("") }, label = { Text("All languages") })
+        }
+        items(languages, key = { it }) { code ->
+            val on = code in chosen
+            FilterChip(
+                on,
+                {
+                    val next = if (on) chosen - code else chosen + code
+                    Rawi.settings.sourceLangs.set(next.joinToString(","))
+                },
+                label = { Text(languageName(code)) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun SourcesTab(openExtensions: () -> Unit) {
     val nav = LocalNav.current
     val installed by Rawi.extensions.installed.collectAsState()
     val loading by Rawi.extensions.loading.collectAsState()
+    val langPref by Rawi.settings.sourceLangs.state.collectAsState()
+    val chosen = chosenLanguages(langPref)
     var query by rememberSaveable { mutableStateOf("") }
-    val sources = installed.filter { it.error == null }.flatMap { ext -> ext.sources.map { ext to it } }
+    val all = installed.filter { it.error == null }.flatMap { ext -> ext.sources.map { ext to it } }
+    // Picked languages first, so turning one off is easy.
+    val languages = all.map { it.second.lang }.filter { it !in MULTI }.distinct()
+        .sortedWith(compareBy({ it !in chosen }, { languageName(it) }))
+    val sources = all
+        .filter { languageShown(it.second.lang, chosen) }
         .filter { query.isBlank() || it.second.name.contains(query, ignoreCase = true) }
-        .sortedWith(compareBy({ it.second.lang }, { it.second.name.lowercase() }))
+        .sortedWith(compareBy({ languageName(it.second.lang) }, { it.second.name.lowercase() }))
     if (installed.isEmpty() && !loading) {
         Message(
             "No sources yet",
@@ -101,18 +140,35 @@ private fun SourcesTab(openExtensions: () -> Unit) {
         item {
             OutlinedTextField(
                 query, { query = it },
-                Modifier.fillMaxWidth().padding(12.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
                 placeholder = { Text("Find a source") },
                 singleLine = true,
             )
         }
-        items(sources, key = { it.second.id }) { (ext, source) ->
-            ListItem(
-                headlineContent = { Text(source.name) },
-                supportingContent = { Text(languageName(source.lang)) },
-                leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
-                modifier = Modifier.clickable { nav.push(Screen.Source(source.id)) },
-            )
+        item { LanguageChips(languages, chosen) }
+        var lastLang: String? = null
+        sources.forEach { (ext, source) ->
+            val lang = languageName(source.lang)
+            if (lang != lastLang) {
+                lastLang = lang
+                item(key = "h-$lang") { SectionTitle(lang) }
+            }
+            item(key = source.id) {
+                ListItem(
+                    headlineContent = { Text(source.name) },
+                    leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
+                    modifier = Modifier.clickable { nav.push(Screen.Source(source.id)) },
+                )
+            }
+        }
+        if (sources.isEmpty() && all.isNotEmpty()) {
+            item {
+                Text(
+                    "No sources in the picked languages. Tap a language above to show it.",
+                    Modifier.padding(16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -135,6 +191,8 @@ private fun ExtensionsTab() {
     val repoErrors by Rawi.extensions.repoErrors.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var lang by rememberSaveable { mutableStateOf<String?>(null) }
+    val langPref by Rawi.settings.sourceLangs.state.collectAsState()
+    val chosen = chosenLanguages(langPref)
     var showNsfw by rememberSaveable { mutableStateOf(false) }
     var addingRepo by remember { mutableStateOf(false) }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
@@ -146,7 +204,9 @@ private fun ExtensionsTab() {
         .filter { showNsfw || !it.nsfw }
         .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
     val languages = available.map { it.lang }.distinct().sortedBy { if (it == "all") "" else it }
-    val shown = available.filter { lang == null || it.lang == lang }.sortedBy { it.name.lowercase() }
+    // With no language chip tapped, the list shows the languages picked in the Sources tab.
+    val shown = available.filter { if (lang == null) languageShown(it.lang, chosen) else it.lang == lang }
+        .sortedBy { it.name.lowercase() }
 
     fun run(pkg: String, action: suspend () -> Unit) {
         busy[pkg] = true
@@ -240,7 +300,7 @@ private fun ExtensionsTab() {
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item { FilterChip(lang == null, { lang = null }, label = { Text("All") }) }
+                    item { FilterChip(lang == null, { lang = null }, label = { Text(if (chosen.isEmpty()) "All" else "My languages") }) }
                     items(languages) { code ->
                         FilterChip(lang == code, { lang = if (lang == code) null else code }, label = { Text(languageName(code)) })
                     }

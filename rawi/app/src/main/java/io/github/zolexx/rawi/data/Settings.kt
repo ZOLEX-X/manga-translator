@@ -62,6 +62,9 @@ class Settings(context: Context) {
     private val keys = mutableMapOf<AiProvider, Pref<String>>()
     fun aiKey(provider: AiProvider): Pref<String> = keys.getOrPut(provider) { string("ai_key_${provider.name}", "") }
 
+    /** Source languages shown in Browse, comma separated; empty shows every language. */
+    val sourceLangs = string("source_langs", "en,ar")
+
     /** Extension repo index URLs, one per line. */
     val repos = string("repos", "")
     /** SHA-256 signing keys the user chose to trust for extensions installed outside Rawi. */

@@ -31,7 +31,7 @@ class DeviceTest {
     private val repo = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json"
 
     @Test
-    fun installsAndLoadsExtensionsFromRepo() = runBlocking {
+    fun installsAndLoadsExtensionsFromRepo(): Unit = runBlocking {
         val ext = Rawi.extensions
         ext.addRepo(repo)
         val listed = ext.repos.value.single().extensions
@@ -53,7 +53,7 @@ class DeviceTest {
     }
 
     @Test
-    fun translatesADrawnPage() = runBlocking {
+    fun translatesADrawnPage(): Unit = runBlocking {
         val bitmap = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)

@@ -29,6 +29,9 @@ kotlin {
 
 dependencies {
     api(libs.okhttp)
+    // Extensions add Brotli and Zstd decompression to the client themselves.
+    api(libs.okhttp.brotli)
+    api(libs.okhttp.zstd)
     api(libs.jsoup)
     api(libs.rxjava)
     api(libs.injekt)
