@@ -1,5 +1,9 @@
 package io.github.zolexx.rawi.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -76,10 +80,17 @@ fun <T> rememberScreen(key: String, init: () -> T): T {
 class MainActivity : ComponentActivity() {
 
     private val nav = Navigator()
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Download progress and new chapter alerts need this on Android 13 and newer.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         SingletonImageLoader.setSafe { context ->
             ImageLoader.Builder(context)
                 .components { add(OkHttpNetworkFetcherFactory(callFactory = { Rawi.network.client })) }

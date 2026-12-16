@@ -5,7 +5,10 @@ import android.content.Context
 import android.webkit.WebSettings
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
+import io.github.zolexx.rawi.data.Downloads
 import io.github.zolexx.rawi.data.Library
+import io.github.zolexx.rawi.work.Notifications
+import io.github.zolexx.rawi.work.UpdateWorker
 import io.github.zolexx.rawi.data.Settings
 import io.github.zolexx.rawi.ext.ExtensionManager
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +44,8 @@ object Rawi {
         private set
     lateinit var extensions: ExtensionManager
         private set
+    lateinit var downloads: Downloads
+        private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
@@ -55,6 +60,11 @@ object Rawi {
         library = Library(app)
         extensions = ExtensionManager(app)
         extensions.start()
+        downloads = Downloads(app)
+        Notifications.createChannels(app)
+        UpdateWorker.schedule(app, settings.updateInterval.get(), changed = false)
+        // A queue left over from a stopped download carries on.
+        if (downloads.queue.value.isNotEmpty()) downloads.start()
     }
 
     // Extensions look these up by type through Injekt, as in other compatible readers.

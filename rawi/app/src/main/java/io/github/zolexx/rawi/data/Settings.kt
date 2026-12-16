@@ -18,6 +18,13 @@ enum class TextSize(val label: String, val scale: Float) {
     HUGE("Extra large", 1.3f),
 }
 
+enum class UpdateInterval(val label: String, val hours: Int) {
+    OFF("Never", 0),
+    H6("Every 6 hours", 6),
+    H12("Every 12 hours", 12),
+    H24("Once a day", 24),
+}
+
 enum class ReadingMode(val label: String) {
     WEBTOON("Vertical scroll (webtoon)"),
     PAGED_LTR("Pages, left to right"),
@@ -75,6 +82,10 @@ class Settings(context: Context) {
     val sourceLangs = string("source_langs", "en,ar")
     /** Pinned source ids, comma separated; pinned sources show first in Browse and in global search. */
     val pinnedSources = string("pinned_sources", "")
+
+    /** Save downloaded chapters translated, with the translation settings at download time. */
+    val translateDownloads = bool("translate_downloads", true)
+    val updateInterval = enum("update_interval", UpdateInterval.H12)
 
     /** Extension repo index URLs, one per line. */
     val repos = string("repos", "")

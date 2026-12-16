@@ -1,6 +1,7 @@
 package io.github.zolexx.rawi.ui.screens
 
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,10 @@ import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.data.Pref
 import io.github.zolexx.rawi.data.ReadingMode
 import io.github.zolexx.rawi.data.TextSize
+import io.github.zolexx.rawi.data.UpdateInterval
+import io.github.zolexx.rawi.work.UpdateWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.github.zolexx.rawi.data.ThemeMode
 import io.github.zolexx.rawi.translate.AiProvider
 import io.github.zolexx.rawi.translate.TranslateEngine
@@ -143,6 +150,39 @@ fun SettingsScreen() {
                 }
             }
 
+            item { Header("Downloads") }
+            item {
+                val translateDownloads by s.translateDownloads.state.collectAsState()
+                SwitchRow(
+                    "Save downloads translated",
+                    "Uses the translation settings above. Downloaded chapters then read offline with no waiting.",
+                    translateDownloads,
+                ) { s.translateDownloads.set(it) }
+            }
+            item { DownloadsRows() }
+
+            item { Header("New chapters") }
+            item {
+                val context = LocalContext.current
+                ChoiceRow(
+                    "Check library for new chapters",
+                    s.updateInterval,
+                    UpdateInterval.entries,
+                    onChange = { UpdateWorker.schedule(context, it) },
+                ) { it.label }
+            }
+            item {
+                val context = LocalContext.current
+                ListItem(
+                    headlineContent = { Text("Check now") },
+                    supportingContent = { Text("You get a notification when a series in your library has new chapters.") },
+                    modifier = Modifier.clickable {
+                        UpdateWorker.checkNow(context)
+                        Toast.makeText(context, "Checking your library for new chapters…", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
+
             item { Header("About") }
             item {
                 ListItem(
@@ -212,6 +252,7 @@ internal fun <T> ChoiceRow(
     pref: Pref<T>,
     options: List<T>,
     note: ((T) -> String)? = null,
+    onChange: (T) -> Unit = {},
     label: (T) -> String,
 ) {
     val value by pref.state.collectAsState()
@@ -228,11 +269,16 @@ internal fun <T> ChoiceRow(
             text = {
                 LazyColumn {
                     items(options) { option ->
+                        fun pick() {
+                            pref.set(option)
+                            onChange(option)
+                            open = false
+                        }
                         Row(
-                            Modifier.fillMaxWidth().clickable { pref.set(option); open = false }.padding(vertical = 4.dp),
+                            Modifier.fillMaxWidth().clickable(onClick = ::pick).padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(option == value, { pref.set(option); open = false })
+                            RadioButton(option == value, ::pick)
                             Column {
                                 Text(label(option))
                                 note?.let {
@@ -261,6 +307,43 @@ internal fun TextRow(title: String, pref: Pref<String>, hint: String, secret: Bo
             minLines = if (singleLine) 1 else 3,
             visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
+        )
+    }
+}
+
+@Composable
+private fun DownloadsRows() {
+    val queue by Rawi.downloads.queue.collectAsState()
+    val done by Rawi.downloads.done.collectAsState()
+    var size by remember { mutableStateOf<Long?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(done) { size = withContext(Dispatchers.IO) { Rawi.downloads.sizeBytes() } }
+    if (queue.isNotEmpty()) {
+        ListItem(
+            headlineContent = { Text("${queue.size} chapter(s) waiting to download") },
+            supportingContent = { Text("Tap to cancel them all") },
+            modifier = Modifier.clickable { Rawi.downloads.cancelAll() },
+        )
+    }
+    ListItem(
+        headlineContent = { Text("Downloaded chapters") },
+        supportingContent = {
+            Text("${done.size} chapter(s)" + (size?.let { " · ${it / (1024 * 1024)} MB" } ?: "") + if (done.isNotEmpty()) " · tap to delete all" else "")
+        },
+        modifier = Modifier.clickable(enabled = done.isNotEmpty()) { confirmDelete = true },
+    )
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete all downloads?") },
+            text = { Text("${done.size} chapter(s) will be removed from this phone. You can download them again.") },
+            confirmButton = {
+                TextButton({
+                    Rawi.downloads.deleteAll()
+                    confirmDelete = false
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }

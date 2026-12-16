@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.zolexx.rawi"
         minSdk = 27
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.icons)
     implementation(libs.activity.compose)
+    implementation(libs.work.runtime)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.core.ktx)

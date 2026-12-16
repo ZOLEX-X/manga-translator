@@ -1,4 +1,4 @@
-// Paths from https://github.com/google/material-design-icons ("history", "push_pin", "filter_list")
+// Paths from https://github.com/google/material-design-icons ("history", "push_pin", "filter_list", "file_download", "download_done")
 // Copyright Google LLC, Apache-2.0
 package io.github.zolexx.rawi.ui
 
@@ -41,4 +41,10 @@ val PinOutlineIcon: ImageVector by lazy {
 
 val FilterIcon: ImageVector by lazy {
     icon("Filter", "M10,18h4v-2h-4v2zM3,6v2h18L21,6L3,6zM6,13h12v-2L6,11v2z")
+}
+
+val DownloadIcon: ImageVector by lazy { icon("Download", "M5,20h14v-2H5V20zM19,9h-4V3H9v6H5l7,7L19,9z") }
+
+val DownloadDoneIcon: ImageVector by lazy {
+    icon("DownloadDone", "M5,18h14v2H5V18zM9.6,15.2L4.4,10L5.8,8.6L9.6,12.4L18.2,3.8L19.6,5.2L9.6,15.2z")
 }

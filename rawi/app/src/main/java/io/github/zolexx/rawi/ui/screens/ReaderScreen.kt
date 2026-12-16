@@ -118,7 +118,9 @@ fun ReaderScreen(screen: Screen.Reader) {
     val scope = rememberCoroutineScope()
     var chapterIndex by remember { mutableIntStateOf(screen.index) }
     val chapter = screen.chapters[chapterIndex]
-    val loader = remember(chapterIndex) { ChapterLoader(source, chapter, scope) }
+    val savedPages = remember(chapterIndex) { Rawi.downloads.pageFiles(screen.ref, chapter.url) }
+    val savedTranslated = savedPages != null && Rawi.downloads.info(screen.ref, chapter.url)?.translatedTo != null
+    val loader = remember(chapterIndex) { ChapterLoader(source, chapter, scope, savedPages) }
     var pages by remember(chapterIndex) { mutableStateOf<List<Page>?>(null) }
     var error by remember(chapterIndex) { mutableStateOf<String?>(null) }
     var attempt by remember(chapterIndex) { mutableIntStateOf(0) }
@@ -136,7 +138,8 @@ fun ReaderScreen(screen: Screen.Reader) {
     val sourceLang by Rawi.settings.translateSource.state.collectAsState()
     val provider by Rawi.settings.aiProvider.state.collectAsState()
     val translator = remember(chapterIndex, translateOn, engine, target, sourceLang, provider) {
-        if (!translateOn) null else ChapterTranslator(
+        // A chapter saved translated is already done.
+        if (!translateOn || savedTranslated) null else ChapterTranslator(
             context, scope, loader, TranslateConfig.current(screen.ref.seriesId, source.lang),
         )
     }
@@ -257,7 +260,8 @@ fun ReaderScreen(screen: Screen.Reader) {
         AnimatedVisibility(menu, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             TopMenu(
                 title = screen.ref.title,
-                subtitle = chapter.name + (list?.let { "  ·  ${current + 1} / ${it.size}" } ?: ""),
+                subtitle = chapter.name + (list?.let { "  ·  ${current + 1} / ${it.size}" } ?: "") +
+                    if (savedPages != null) "  ·  saved" else "",
                 translateOn = translateOn,
                 onBack = { nav.pop() },
                 onSettings = { sheet = true },

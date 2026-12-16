@@ -26,6 +26,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -59,7 +62,12 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.data.DownloadInfo
+import io.github.zolexx.rawi.data.DownloadProgress
+import io.github.zolexx.rawi.data.DownloadTask
 import io.github.zolexx.rawi.data.MangaRef
+import io.github.zolexx.rawi.ui.DownloadDoneIcon
+import io.github.zolexx.rawi.ui.DownloadIcon
 import io.github.zolexx.rawi.ui.Cover
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.Message
@@ -90,6 +98,7 @@ fun MangaScreen(ref: MangaRef) {
     // Coming back from the reader keeps the loaded chapters instead of fetching again.
     var loaded by rememberScreen("loaded") { mutableIntStateOf(-1) }
     var expanded by remember { mutableStateOf(false) }
+    var offlineNote by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(attempt) {
         if (loaded == attempt) return@LaunchedEffect
@@ -105,7 +114,15 @@ fun MangaScreen(ref: MangaRef) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            error = e.message ?: e.javaClass.simpleName
+            val message = e.message ?: e.javaClass.simpleName
+            // Without the site, downloaded chapters can still be read.
+            val offline = Rawi.downloads.savedChapters(ref)
+            if (chapters == null && offline.isNotEmpty()) {
+                chapters = offline
+                offlineNote = "Couldn't reach the site ($message). Showing downloaded chapters."
+            } else {
+                error = message
+            }
         }
     }
 
@@ -119,6 +136,13 @@ fun MangaScreen(ref: MangaRef) {
     val read = Rawi.library.readChapters(ref)
     var chapterMenu by remember { mutableStateOf<Int?>(null) }
     var pickingLists by remember { mutableStateOf(false) }
+    var downloadMenu by remember { mutableStateOf(false) }
+    val downloaded by Rawi.downloads.done.collectAsState()
+    val queue by Rawi.downloads.queue.collectAsState()
+    val downloading by Rawi.downloads.progress.collectAsState()
+    val queueKeys = queue.map { it.key }.toSet()
+    val savedHere = downloaded.keys.count { it.startsWith(ref.key + "|") }
+    val queuedHere = queue.filter { it.manga.key == ref.key }
 
     LaunchedEffect(chapters, saved) {
         val list = chapters ?: return@LaunchedEffect
@@ -136,6 +160,27 @@ fun MangaScreen(ref: MangaRef) {
                 title = { Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton({ nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    chapters?.takeIf { it.isNotEmpty() }?.let { list ->
+                        Box {
+                            IconButton({ downloadMenu = true }) { Icon(DownloadIcon, "Download") }
+                            DropdownMenu(downloadMenu, { downloadMenu = false }) {
+                                val unread = list.filter { it.url !in read }
+                                @Composable fun item(label: String, action: () -> Unit) = DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        action()
+                                        downloadMenu = false
+                                    },
+                                )
+                                // Chapters are listed newest first, so the next unread ones are at the end.
+                                if (unread.isNotEmpty()) item("Download next 5 unread") { Rawi.downloads.enqueue(current, unread.takeLast(5)) }
+                                if (unread.isNotEmpty()) item("Download all unread (${unread.size})") { Rawi.downloads.enqueue(current, unread) }
+                                item("Download all chapters (${list.size})") { Rawi.downloads.enqueue(current, list) }
+                                if (queuedHere.isNotEmpty()) item("Cancel downloads (${queuedHere.size})") { queuedHere.forEach(Rawi.downloads::cancel) }
+                                if (savedHere > 0) item("Delete downloads ($savedHere)") { list.forEach { Rawi.downloads.delete(ref, it.url) } }
+                            }
+                        }
+                    }
                     (source as? HttpSource)?.let { http ->
                         TextButton({ nav.push(Screen.Web(runCatching { http.getMangaUrl(current.toSManga()) }.getOrDefault(http.baseUrl))) }) {
                             Text("WebView")
@@ -184,6 +229,29 @@ fun MangaScreen(ref: MangaRef) {
                         }
                     }
                 }
+            }
+            downloading?.takeIf { it.task.manga.key == ref.key }?.let { p ->
+                item {
+                    Card(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                "Downloading ${p.task.chapterName}" + if (queuedHere.size > 1) " · ${queuedHere.size - 1} more after it" else "",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(p.text, style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator(
+                                progress = { p.fraction },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            offlineNote?.let { note ->
+                item { Text(note, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
             }
             details?.description?.takeIf { it.isNotBlank() }?.let { description ->
                 item {
@@ -241,7 +309,10 @@ fun MangaScreen(ref: MangaRef) {
                                     if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
                                 },
                                 trailingContent = {
-                                    if (isRead) Icon(Icons.Default.CheckCircle, "Read", tint = MaterialTheme.colorScheme.primary)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (isRead) Icon(Icons.Default.CheckCircle, "Read", tint = MaterialTheme.colorScheme.primary)
+                                        DownloadButton(current, chapter, downloaded, queueKeys, downloading)
+                                    }
                                 },
                                 modifier = Modifier
                                     .alpha(if (isRead) 0.55f else 1f)
@@ -263,6 +334,15 @@ fun MangaScreen(ref: MangaRef) {
                                         chapterMenu = null
                                     },
                                 )
+                                if ("${ref.key}|${chapter.url}" in downloaded) {
+                                    DropdownMenuItem(
+                                        text = { Text("Delete download") },
+                                        onClick = {
+                                            Rawi.downloads.delete(ref, chapter.url)
+                                            chapterMenu = null
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Mark this and newer as unread") },
                                     onClick = {
@@ -278,6 +358,36 @@ fun MangaScreen(ref: MangaRef) {
         }
     }
     if (pickingLists) ListPickerDialog(current) { pickingLists = false }
+}
+
+/** A chapter's download state: tap to download, tap a waiting one to cancel. */
+@Composable
+private fun DownloadButton(
+    manga: MangaRef,
+    chapter: SChapter,
+    downloaded: Map<String, DownloadInfo>,
+    queued: Set<String>,
+    downloading: DownloadProgress?,
+) {
+    val key = "${manga.key}|${chapter.url}"
+    val info = downloaded[key]
+    when {
+        info != null -> Icon(
+            DownloadDoneIcon,
+            if (info.translatedTo != null) "Downloaded, translated" else "Downloaded",
+            Modifier.padding(12.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        downloading?.task?.key == key -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(progress = { downloading.fraction }, modifier = Modifier.size(24.dp))
+        }
+        key in queued -> IconButton({ Rawi.downloads.cancel(DownloadTask(manga, chapter.url, chapter.name)) }) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+        else -> IconButton({ Rawi.downloads.enqueue(manga, listOf(chapter)) }) {
+            Icon(DownloadIcon, "Download ${chapter.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 private fun statusText(status: Int) = when (status) {

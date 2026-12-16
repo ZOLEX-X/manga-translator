@@ -69,7 +69,7 @@ class ChapterTranslator(
 
     fun start() {
         if (job?.isActive == true) return
-        job = scope.launch(Dispatchers.Default) { run() }
+        job = scope.launch(Dispatchers.Default) { translateAll() }
     }
 
     /** Tries the pages that failed again, e.g. after the network came back. */
@@ -90,7 +90,8 @@ class ChapterTranslator(
         cache.get(key)?.takeIf { it.size > 0 }?.readByteArray()
     }
 
-    private suspend fun run() {
+    /** Translates every page not done yet, returning when all are done or failed. */
+    suspend fun translateAll() {
         val total = loader.pages().size
         _status.update { it.copy(total = total, running = true) }
         while (true) {

@@ -17,11 +17,15 @@ import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.encodeUtf8
 import java.io.File
 
-/** Loads a chapter's page list and page images through its extension, cached on disk. */
+/**
+ * Loads a chapter's page list and page images through its extension, cached on disk.
+ * A downloaded chapter is read from its [saved] page files instead.
+ */
 class ChapterLoader(
     private val source: Source,
     val chapter: SChapter,
     private val scope: CoroutineScope,
+    private val saved: List<File>? = null,
 ) {
     private val dir = File(Rawi.app.cacheDir, "pages/" + chapter.url.encodeUtf8().md5().hex())
     private val listLock = Mutex()
@@ -29,7 +33,7 @@ class ChapterLoader(
     private val loads = mutableMapOf<Int, Deferred<ByteArray>>()
 
     suspend fun pages(): List<Page> = listLock.withLock {
-        pageList ?: withContext(Dispatchers.IO) { source.getPageList(chapter) }.also { pageList = it }
+        pageList ?: (saved?.map { Page() } ?: withContext(Dispatchers.IO) { source.getPageList(chapter) }).also { pageList = it }
     }
 
     /** The image bytes of page [index]; each page is downloaded once, three at a time. */
@@ -47,6 +51,7 @@ class ChapterLoader(
     }
 
     private suspend fun download(index: Int): ByteArray {
+        saved?.let { return it[index].readBytes() }
         val file = File(dir, index.toString())
         if (file.exists()) return file.readBytes()
         val page = pages()[index]

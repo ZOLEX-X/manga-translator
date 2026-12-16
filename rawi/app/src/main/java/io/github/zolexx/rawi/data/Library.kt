@@ -112,6 +112,9 @@ class Library(context: Context) {
         urls.count { it !in read }
     }
 
+    /** Chapter URLs seen last time, or null if the series was never checked. */
+    fun knownChapters(manga: MangaRef): List<String>? = data.value.chapters[manga.key]
+
     fun setChapters(manga: MangaRef, urls: List<String>) {
         if (data.value.chapters[manga.key] != urls) update { it.copy(chapters = it.chapters + (manga.key to urls)) }
     }
