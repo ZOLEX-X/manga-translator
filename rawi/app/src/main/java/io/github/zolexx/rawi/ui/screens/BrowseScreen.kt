@@ -1,0 +1,366 @@
+package io.github.zolexx.rawi.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.ext.InstalledExtension
+import io.github.zolexx.rawi.ext.RepoExtension
+import io.github.zolexx.rawi.ui.LocalNav
+import io.github.zolexx.rawi.ui.Message
+import io.github.zolexx.rawi.ui.Screen
+import io.github.zolexx.rawi.ui.languageName
+import kotlinx.coroutines.launch
+
+private var lastBrowseTab = 0
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowseScreen() {
+    var tab by rememberSaveable { mutableIntStateOf(lastBrowseTab) }
+    Scaffold(topBar = { TopAppBar(title = { Text("Browse") }) }) { padding ->
+        Column(Modifier.padding(top = padding.calculateTopPadding())) {
+            PrimaryTabRow(selectedTabIndex = tab) {
+                listOf("Sources", "Extensions").forEachIndexed { i, label ->
+                    Tab(tab == i, onClick = { tab = i; lastBrowseTab = i }, text = { Text(label) })
+                }
+            }
+            if (tab == 0) SourcesTab { tab = 1; lastBrowseTab = 1 } else ExtensionsTab()
+        }
+    }
+}
+
+@Composable
+private fun SourcesTab(openExtensions: () -> Unit) {
+    val nav = LocalNav.current
+    val installed by Rawi.extensions.installed.collectAsState()
+    val loading by Rawi.extensions.loading.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    val sources = installed.filter { it.error == null }.flatMap { ext -> ext.sources.map { ext to it } }
+        .filter { query.isBlank() || it.second.name.contains(query, ignoreCase = true) }
+        .sortedWith(compareBy({ it.second.lang }, { it.second.name.lowercase() }))
+    if (installed.isEmpty() && !loading) {
+        Message(
+            "No sources yet",
+            "Sources come from extensions. Add a repo and install one in the Extensions tab.",
+            action = "Open Extensions" to openExtensions,
+        )
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        item {
+            OutlinedTextField(
+                query, { query = it },
+                Modifier.fillMaxWidth().padding(12.dp),
+                placeholder = { Text("Find a source") },
+                singleLine = true,
+            )
+        }
+        items(sources, key = { it.second.id }) { (ext, source) ->
+            ListItem(
+                headlineContent = { Text(source.name) },
+                supportingContent = { Text(languageName(source.lang)) },
+                leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
+                modifier = Modifier.clickable { nav.push(Screen.Source(source.id)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExtensionIcon(bitmap: androidx.compose.ui.graphics.ImageBitmap?, url: String?) {
+    val modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+    when {
+        bitmap != null -> Image(bitmap, null, modifier)
+        url != null -> AsyncImage(url, null, modifier)
+        else -> Box(modifier)
+    }
+}
+
+@Composable
+private fun ExtensionsTab() {
+    val scope = rememberCoroutineScope()
+    val installed by Rawi.extensions.installed.collectAsState()
+    val repos by Rawi.extensions.repos.collectAsState()
+    val repoErrors by Rawi.extensions.repoErrors.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var lang by rememberSaveable { mutableStateOf<String?>(null) }
+    var showNsfw by rememberSaveable { mutableStateOf(false) }
+    var addingRepo by remember { mutableStateOf(false) }
+    val busy = remember { mutableStateMapOf<String, Boolean>() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+
+    val installedByPkg = installed.associateBy { it.pkg }
+    val available = repos.flatMap { it.extensions }
+        .filter { showNsfw || !it.nsfw }
+        .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
+    val languages = available.map { it.lang }.distinct().sortedBy { if (it == "all") "" else it }
+    val shown = available.filter { lang == null || it.lang == lang }.sortedBy { it.name.lowercase() }
+
+    fun run(pkg: String, action: suspend () -> Unit) {
+        busy[pkg] = true
+        scope.launch {
+            try {
+                action()
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } finally {
+                busy.remove(pkg)
+            }
+        }
+    }
+
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Repos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = {
+                    refreshing = true
+                    scope.launch {
+                        Rawi.extensions.refreshRepos()
+                        Rawi.extensions.reload()
+                        refreshing = false
+                    }
+                }) {
+                    if (refreshing) CircularProgressIndicator(Modifier.size(20.dp)) else Icon(Icons.Default.Refresh, "Refresh")
+                }
+                FilledTonalButton(onClick = { addingRepo = true }) {
+                    Icon(Icons.Default.Add, null)
+                    Text("Add repo")
+                }
+            }
+        }
+        if (Rawi.extensions.repoUrls().isEmpty()) {
+            item {
+                Text(
+                    "No repo yet. Tap Add repo and paste the link of a Tachiyomi or Mihon extension repo " +
+                        "(the link usually ends in index.min.json or index.pb).",
+                    Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(Rawi.extensions.repoUrls()) { url ->
+            val repo = repos.firstOrNull { it.url == url }
+            ListItem(
+                headlineContent = { Text(repo?.name ?: url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = {
+                    Text(
+                        repoErrors[url]?.let { "Couldn't load: $it" }
+                            ?: repo?.let { "${it.extensions.size} extensions" } ?: "Loading…",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                trailingContent = {
+                    IconButton(onClick = { Rawi.extensions.removeRepo(url) }) { Icon(Icons.Default.Delete, "Remove repo") }
+                },
+            )
+        }
+
+        if (installed.isNotEmpty()) {
+            item { SectionTitle("Installed") }
+            items(installed, key = { "i-" + it.pkg }) { ext ->
+                val update = repos.flatMap { it.extensions }.firstOrNull { it.pkg == ext.pkg && it.versionCode > ext.versionCode }
+                InstalledRow(ext, update, busy[ext.pkg] == true,
+                    onUpdate = { update?.let { u -> run(ext.pkg) { Rawi.extensions.install(u) } } },
+                    onUninstall = { run(ext.pkg) { Rawi.extensions.uninstall(ext) } },
+                    onTrust = { run(ext.pkg) { Rawi.extensions.trust(ext) } },
+                )
+            }
+        }
+
+        if (repos.isNotEmpty()) {
+            item { SectionTitle("Available") }
+            item {
+                OutlinedTextField(
+                    query, { query = it },
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    placeholder = { Text("Search extensions") },
+                    singleLine = true,
+                )
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item { FilterChip(lang == null, { lang = null }, label = { Text("All") }) }
+                    items(languages) { code ->
+                        FilterChip(lang == code, { lang = if (lang == code) null else code }, label = { Text(languageName(code)) })
+                    }
+                    item { FilterChip(showNsfw, { showNsfw = !showNsfw }, label = { Text("Show 18+") }) }
+                }
+            }
+            items(shown.filter { it.pkg !in installedByPkg }, key = { "a-" + it.repoUrl + it.pkg }) { ext ->
+                AvailableRow(ext, busy[ext.pkg] == true) { run(ext.pkg) { Rawi.extensions.install(ext) } }
+            }
+        }
+    }
+
+    if (addingRepo) AddRepoDialog(onDismiss = { addingRepo = false })
+    error?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { error = null },
+            confirmButton = { TextButton({ error = null }) { Text("OK") } },
+            title = { Text("Something went wrong") },
+            text = { Text(msg) },
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@Composable
+private fun InstalledRow(
+    ext: InstalledExtension,
+    update: RepoExtension?,
+    busy: Boolean,
+    onUpdate: () -> Unit,
+    onUninstall: () -> Unit,
+    onTrust: () -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(ext.name) },
+        supportingContent = {
+            Text(
+                listOfNotNull(
+                    languageName(ext.lang),
+                    "v${ext.versionName}",
+                    if (!ext.isPrivate) "installed as app" else null,
+                    ext.error,
+                ).joinToString(" · "),
+                maxLines = 2,
+                color = if (ext.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
+        trailingContent = {
+            when {
+                busy -> CircularProgressIndicator(Modifier.size(24.dp))
+                !ext.trusted -> TextButton(onTrust) { Text("Trust") }
+                update != null -> TextButton(onUpdate) { Text("Update") }
+                ext.isPrivate -> IconButton(onUninstall) { Icon(Icons.Default.Delete, "Uninstall") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun AvailableRow(ext: RepoExtension, busy: Boolean, onInstall: () -> Unit) {
+    ListItem(
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(ext.name)
+                if (ext.nsfw) Badge(Modifier.padding(start = 6.dp)) { Text("18+") }
+            }
+        },
+        supportingContent = { Text("${languageName(ext.lang)} · v${ext.versionName}") },
+        leadingContent = { ExtensionIcon(null, ext.iconUrl) },
+        trailingContent = {
+            if (busy) CircularProgressIndicator(Modifier.size(24.dp)) else TextButton(onInstall) { Text("Install") }
+        },
+    )
+}
+
+@Composable
+private fun AddRepoDialog(onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add extension repo") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Paste the repo link. Rawi reads Tachiyomi and Mihon repos.")
+                OutlinedTextField(url, { url = it }, placeholder = { Text("https://…/index.min.json") }, singleLine = true)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = url.isNotBlank() && !working,
+                onClick = {
+                    working = true
+                    scope.launch {
+                        try {
+                            Rawi.extensions.addRepo(url)
+                            Rawi.extensions.reload()
+                            onDismiss()
+                        } catch (e: Exception) {
+                            error = "Couldn't read that repo: ${e.message}"
+                        } finally {
+                            working = false
+                        }
+                    }
+                },
+            ) { Text(if (working) "Adding…" else "Add") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}

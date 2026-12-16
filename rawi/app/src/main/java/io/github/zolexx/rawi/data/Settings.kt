@@ -1,0 +1,69 @@
+package io.github.zolexx.rawi.data
+
+import android.content.Context
+import io.github.zolexx.rawi.translate.AiProvider
+import io.github.zolexx.rawi.translate.TranslateEngine
+import io.github.zolexx.rawi.translate.TranslateSource
+import io.github.zolexx.rawi.translate.TranslateTarget
+import io.github.zolexx.rawi.ui.theme.Palette
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+enum class ThemeMode(val label: String) { SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark") }
+
+enum class ReadingMode(val label: String) {
+    WEBTOON("Vertical scroll (webtoon)"),
+    PAGED_LTR("Pages, left to right"),
+    PAGED_RTL("Pages, right to left (manga)"),
+}
+
+/** One saved setting, readable as a flow so the UI updates when it changes. */
+class Pref<T>(
+    private val read: () -> T,
+    private val write: (T) -> Unit,
+) {
+    private val flow = MutableStateFlow(read())
+    val state: StateFlow<T> get() = flow
+    fun get(): T = flow.value
+    fun set(value: T) {
+        write(value)
+        flow.value = value
+    }
+}
+
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("rawi", Context.MODE_PRIVATE)
+
+    private fun string(key: String, default: String) =
+        Pref({ prefs.getString(key, default) ?: default }, { prefs.edit().putString(key, it).apply() })
+
+    private fun bool(key: String, default: Boolean) =
+        Pref({ prefs.getBoolean(key, default) }, { prefs.edit().putBoolean(key, it).apply() })
+
+    private inline fun <reified E : Enum<E>> enum(key: String, default: E) = Pref(
+        { runCatching { enumValueOf<E>(prefs.getString(key, default.name)!!) }.getOrDefault(default) },
+        { prefs.edit().putString(key, it.name).apply() },
+    )
+
+    val palette = enum("palette", Palette.RAWI)
+    val themeMode = enum("theme_mode", ThemeMode.SYSTEM)
+    val pureBlack = bool("pure_black", false)
+
+    val readingMode = enum("reading_mode", ReadingMode.WEBTOON)
+
+    val translateOn = bool("translate_on", true)
+    val translateSource = enum("translate_source", TranslateSource.AUTO)
+    val translateTarget = enum("translate_target", TranslateTarget.ARABIC)
+    val translateEngine = enum("translate_engine", TranslateEngine.GOOGLE)
+    val aiProvider = enum("ai_provider", AiProvider.GEMINI)
+    val aiModel = string("ai_model", "")
+    val aiUrl = string("ai_url", "")
+    val glossary = string("glossary", "")
+    private val keys = mutableMapOf<AiProvider, Pref<String>>()
+    fun aiKey(provider: AiProvider): Pref<String> = keys.getOrPut(provider) { string("ai_key_${provider.name}", "") }
+
+    /** Extension repo index URLs, one per line. */
+    val repos = string("repos", "")
+    /** SHA-256 signing keys the user chose to trust for extensions installed outside Rawi. */
+    val trustedKeys = string("trusted_keys", "")
+}

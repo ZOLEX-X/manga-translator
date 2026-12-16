@@ -1,0 +1,4 @@
+The code under src/main/kotlin/eu/kanade/tachiyomi comes from Mihon
+(https://github.com/mihonapp/mihon), licensed under the Apache License 2.0.
+It is the open API that Tachiyomi-style extensions are built against, kept
+unchanged so those extensions load in Rawi.

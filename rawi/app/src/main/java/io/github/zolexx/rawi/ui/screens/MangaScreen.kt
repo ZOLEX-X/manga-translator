@@ -1,0 +1,230 @@
+package io.github.zolexx.rawi.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
+import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.data.MangaRef
+import io.github.zolexx.rawi.ui.Cover
+import io.github.zolexx.rawi.ui.LocalNav
+import io.github.zolexx.rawi.ui.Message
+import io.github.zolexx.rawi.ui.Screen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+
+private fun SManga.isUrlSet() = runCatching { url }.getOrNull()?.isNotEmpty() == true
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MangaScreen(ref: MangaRef) {
+    val nav = LocalNav.current
+    val source = Rawi.extensions.source(ref.sourceId)
+    if (source == null) {
+        Message(ref.title, "Install this series' source extension to open it.", action = "Back" to { nav.pop() })
+        return
+    }
+    Rawi.library.state.collectAsState().value
+    var manga by remember { mutableStateOf<SManga?>(null) }
+    var chapters by remember { mutableStateOf<List<SChapter>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var expanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(attempt) {
+        error = null
+        try {
+            withContext(Dispatchers.IO) {
+                val update = source.getMangaUpdate(ref.toSManga(), emptyList(), fetchDetails = true, fetchChapters = true)
+                // The source may leave the URL out of the details it returns.
+                manga = update.manga().also { if (!it.isUrlSet()) it.url = ref.url }
+                chapters = update.chapters()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            error = e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    val details = manga
+    val current = ref.copy(
+        title = details?.title?.takeIf { it.isNotBlank() } ?: ref.title,
+        thumbnailUrl = details?.thumbnail_url ?: ref.thumbnailUrl,
+    )
+    val saved = Rawi.library.isSaved(ref)
+    val progress = Rawi.library.progress(ref)
+    val read = Rawi.library.readChapters(ref)
+
+    fun open(index: Int, page: Int = 0) {
+        val list = chapters ?: return
+        nav.push(Screen.Reader(current, list, index, page))
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton({ nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    (source as? HttpSource)?.let { http ->
+                        TextButton({ nav.push(Screen.Web(runCatching { http.getMangaUrl(current.toSManga()) }.getOrDefault(http.baseUrl))) }) {
+                            Text("WebView")
+                        }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
+            item {
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Cover(current.thumbnailUrl, source, Modifier.width(110.dp).height(165.dp).clip(RoundedCornerShape(12.dp)))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(current.title, style = MaterialTheme.typography.titleLarge)
+                        details?.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        Text(
+                            source.name + (details?.let { " · " + statusText(it.status) } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            item {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ Rawi.library.toggle(current) }) {
+                        Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (saved) "In library" else "Add to library")
+                    }
+                    val list = chapters
+                    if (!list.isNullOrEmpty()) {
+                        val resumeIndex = progress?.let { p -> list.indexOfFirst { it.url == p.chapterUrl } }?.takeIf { it >= 0 }
+                        Button({ if (resumeIndex != null) open(resumeIndex, progress.page) else open(list.lastIndex) }) {
+                            Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (resumeIndex != null) "Resume" else "Start reading")
+                        }
+                    }
+                }
+            }
+            details?.description?.takeIf { it.isNotBlank() }?.let { description ->
+                item {
+                    Text(
+                        description,
+                        Modifier.padding(16.dp).clickable { expanded = !expanded },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = if (expanded) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            details?.genre?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.takeIf { it.isNotEmpty() }?.let { genres ->
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(genres) { AssistChip({}, label = { Text(it) }) }
+                    }
+                }
+            }
+            val list = chapters
+            when {
+                error != null -> item {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Couldn't load: $error")
+                        TextButton({ attempt++ }) { Text("Retry") }
+                    }
+                }
+                list == null -> item {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                    }
+                }
+                else -> {
+                    item {
+                        Text(
+                            "${list.size} chapters",
+                            Modifier.padding(start = 16.dp, top = 16.dp),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    itemsIndexed(list, key = { i, c -> c.url + i }) { i, chapter ->
+                        val isRead = chapter.url in read
+                        ListItem(
+                            headlineContent = { Text(chapter.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = {
+                                val parts = listOfNotNull(
+                                    chapter.date_upload.takeIf { it > 0 }?.let { DateFormat.getDateInstance().format(Date(it)) },
+                                    chapter.scanlator?.takeIf { it.isNotBlank() },
+                                    if (progress?.chapterUrl == chapter.url && !isRead) "Page ${progress.page + 1}" else null,
+                                )
+                                if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
+                            },
+                            modifier = Modifier.alpha(if (isRead) 0.5f else 1f).clickable { open(i) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun statusText(status: Int) = when (status) {
+    SManga.ONGOING -> "Ongoing"
+    SManga.COMPLETED -> "Completed"
+    SManga.ON_HIATUS -> "On hiatus"
+    SManga.CANCELLED -> "Cancelled"
+    SManga.PUBLISHING_FINISHED -> "Publishing finished"
+    else -> "Unknown status"
+}
