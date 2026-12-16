@@ -7,11 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -39,14 +40,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.data.MangaRef
+import io.github.zolexx.rawi.ui.FilterIcon
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.MangaCard
 import io.github.zolexx.rawi.ui.Message
 import io.github.zolexx.rawi.ui.Screen
+import io.github.zolexx.rawi.ui.rememberScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,7 +61,7 @@ private enum class Listing { POPULAR, LATEST, SEARCH }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SourceScreen(sourceId: Long) {
+fun SourceScreen(sourceId: Long, initialQuery: String? = null) {
     val nav = LocalNav.current
     val source = Rawi.extensions.source(sourceId)
     if (source == null) {
@@ -65,15 +69,18 @@ fun SourceScreen(sourceId: Long) {
         return
     }
     val scope = rememberCoroutineScope()
-    var listing by remember { mutableStateOf(Listing.POPULAR) }
-    var query by remember { mutableStateOf("") }
-    val items = remember { mutableStateListOf<SManga>() }
-    var page by remember { mutableStateOf(0) }
-    var hasNext by remember { mutableStateOf(true) }
+    var listing by rememberScreen("listing") { mutableStateOf(if (initialQuery.isNullOrBlank()) Listing.POPULAR else Listing.SEARCH) }
+    var query by rememberScreen("query") { mutableStateOf(initialQuery.orEmpty()) }
+    val items = rememberScreen("items") { mutableStateListOf<SManga>() }
+    var page by rememberScreen("page") { mutableStateOf(0) }
+    var hasNext by rememberScreen("hasNext") { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
-    val grid = rememberLazyGridState()
+    val grid = rememberScreen("grid") { LazyGridState() }
+    fun freshFilters() = runCatching { source.getFilterList() }.getOrElse { FilterList() }
+    var filters by rememberScreen("filters") { mutableStateOf(freshFilters()) }
+    var filtering by remember { mutableStateOf(false) }
 
     fun loadMore() {
         if (loading || !hasNext) return
@@ -86,7 +93,7 @@ fun SourceScreen(sourceId: Long) {
                     when (listing) {
                         Listing.POPULAR -> source.getPopularManga(next)
                         Listing.LATEST -> source.getLatestUpdates(next)
-                        Listing.SEARCH -> source.getSearchManga(next, query, source.getFilterList())
+                        Listing.SEARCH -> source.getSearchManga(next, query, filters)
                     }
                 }
                 val known = items.map { it.url }.toSet()
@@ -155,6 +162,11 @@ fun SourceScreen(sourceId: Long) {
                             FilterChip(listing == Listing.LATEST, { restart(Listing.LATEST) }, label = { Text("Latest") })
                         }
                         if (listing == Listing.SEARCH) FilterChip(true, {}, label = { Text("Search") })
+                        FilterChip(
+                            false, { filtering = true },
+                            label = { Text("Filters") },
+                            leadingIcon = { Icon(FilterIcon, null, Modifier.size(18.dp)) },
+                        )
                     }
                 }
             }
@@ -183,5 +195,16 @@ fun SourceScreen(sourceId: Long) {
                 }
             }
         }
+    }
+    if (filtering) {
+        FilterSheet(
+            filters,
+            onReset = { filters = freshFilters() },
+            onApply = {
+                filtering = false
+                restart(Listing.SEARCH)
+            },
+            onDismiss = { filtering = false },
+        )
     }
 }

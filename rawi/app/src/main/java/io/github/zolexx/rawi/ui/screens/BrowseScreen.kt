@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,8 @@ import io.github.zolexx.rawi.ext.InstalledExtension
 import io.github.zolexx.rawi.ext.RepoExtension
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.Message
+import io.github.zolexx.rawi.ui.PinIcon
+import io.github.zolexx.rawi.ui.PinOutlineIcon
 import io.github.zolexx.rawi.ui.Screen
 import io.github.zolexx.rawi.ui.languageName
 import kotlinx.coroutines.launch
@@ -67,8 +70,18 @@ private var lastBrowseTab = 0
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseScreen() {
+    val nav = LocalNav.current
     var tab by rememberSaveable { mutableIntStateOf(lastBrowseTab) }
-    Scaffold(topBar = { TopAppBar(title = { Text("Browse") }) }) { padding ->
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Browse") },
+                actions = {
+                    IconButton({ nav.push(Screen.GlobalSearch()) }) { Icon(Icons.Default.Search, "Search all sources") }
+                },
+            )
+        },
+    ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding())) {
             PrimaryTabRow(selectedTabIndex = tab) {
                 listOf("Sources", "Extensions").forEachIndexed { i, label ->
@@ -82,6 +95,11 @@ fun BrowseScreen() {
 
 /** Languages every reader sees: sources that cover many languages at once. */
 private val MULTI = setOf("all", "mul", "", "other", "und")
+
+fun pinnedSourceIds(pref: String): Set<Long> = pref.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+
+private fun togglePin(id: Long, pinned: Set<Long>) =
+    Rawi.settings.pinnedSources.set((if (id in pinned) pinned - id else pinned + id).joinToString(","))
 
 fun chosenLanguages(pref: String): Set<String> = pref.split(',').map(String::trim).filter(String::isNotEmpty).toSet()
 
@@ -119,12 +137,17 @@ private fun SourcesTab(openExtensions: () -> Unit) {
     val loading by Rawi.extensions.loading.collectAsState()
     val langPref by Rawi.settings.sourceLangs.state.collectAsState()
     val chosen = chosenLanguages(langPref)
+    val pinPref by Rawi.settings.pinnedSources.state.collectAsState()
+    val pinned = pinnedSourceIds(pinPref)
     var query by rememberSaveable { mutableStateOf("") }
     val all = installed.filter { it.error == null }.flatMap { ext -> ext.sources.map { ext to it } }
     // Picked languages first, so turning one off is easy.
     val languages = all.map { it.second.lang }.filter { it !in MULTI }.distinct()
         .sortedWith(compareBy({ it !in chosen }, { languageName(it) }))
+    val matches = all.filter { query.isBlank() || it.second.name.contains(query, ignoreCase = true) }
+    val pinnedSources = matches.filter { it.second.id in pinned }.sortedBy { it.second.name.lowercase() }
     val sources = all
+        .filter { it.second.id !in pinned }
         .filter { languageShown(it.second.lang, chosen) }
         .filter { query.isBlank() || it.second.name.contains(query, ignoreCase = true) }
         .sortedWith(compareBy({ languageName(it.second.lang) }, { it.second.name.lowercase() }))
@@ -146,6 +169,24 @@ private fun SourcesTab(openExtensions: () -> Unit) {
             )
         }
         item { LanguageChips(languages, chosen) }
+        if (pinnedSources.isNotEmpty()) {
+            item(key = "h-pinned") { SectionTitle("Pinned") }
+            pinnedSources.forEach { (ext, source) ->
+                item(key = "pin-${source.id}") {
+                    ListItem(
+                        headlineContent = { Text(source.name) },
+                        supportingContent = { Text(languageName(source.lang)) },
+                        leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
+                        trailingContent = {
+                            IconButton({ togglePin(source.id, pinned) }) {
+                                Icon(PinIcon, "Unpin", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        modifier = Modifier.clickable { nav.push(Screen.Source(source.id)) },
+                    )
+                }
+            }
+        }
         var lastLang: String? = null
         sources.forEach { (ext, source) ->
             val lang = languageName(source.lang)
@@ -157,11 +198,16 @@ private fun SourcesTab(openExtensions: () -> Unit) {
                 ListItem(
                     headlineContent = { Text(source.name) },
                     leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
+                    trailingContent = {
+                        IconButton({ togglePin(source.id, pinned) }) {
+                            Icon(PinOutlineIcon, "Pin", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
                     modifier = Modifier.clickable { nav.push(Screen.Source(source.id)) },
                 )
             }
         }
-        if (sources.isEmpty() && all.isNotEmpty()) {
+        if (sources.isEmpty() && pinnedSources.isEmpty() && all.isNotEmpty()) {
             item {
                 Text(
                     "No sources in the picked languages. Tap a language above to show it.",

@@ -73,6 +73,8 @@ class Settings(context: Context) {
 
     /** Source languages shown in Browse, comma separated; empty shows every language. */
     val sourceLangs = string("source_langs", "en,ar")
+    /** Pinned source ids, comma separated; pinned sources show first in Browse and in global search. */
+    val pinnedSources = string("pinned_sources", "")
 
     /** Extension repo index URLs, one per line. */
     val repos = string("repos", "")

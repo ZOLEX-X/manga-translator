@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -30,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -62,6 +64,7 @@ import io.github.zolexx.rawi.ui.Cover
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.Message
 import io.github.zolexx.rawi.ui.Screen
+import io.github.zolexx.rawi.ui.rememberScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,13 +83,16 @@ fun MangaScreen(ref: MangaRef) {
         return
     }
     Rawi.library.state.collectAsState().value
-    var manga by remember { mutableStateOf<SManga?>(null) }
-    var chapters by remember { mutableStateOf<List<SChapter>?>(null) }
+    var manga by rememberScreen("manga") { mutableStateOf<SManga?>(null) }
+    var chapters by rememberScreen("chapters") { mutableStateOf<List<SChapter>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
+    var attempt by rememberScreen("attempt") { mutableIntStateOf(0) }
+    // Coming back from the reader keeps the loaded chapters instead of fetching again.
+    var loaded by rememberScreen("loaded") { mutableIntStateOf(-1) }
     var expanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(attempt) {
+        if (loaded == attempt) return@LaunchedEffect
         error = null
         try {
             withContext(Dispatchers.IO) {
@@ -95,6 +101,7 @@ fun MangaScreen(ref: MangaRef) {
                 manga = update.manga().also { if (!it.isUrlSet()) it.url = ref.url }
                 chapters = update.chapters()
             }
+            loaded = attempt
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -111,6 +118,7 @@ fun MangaScreen(ref: MangaRef) {
     val progress = Rawi.library.progress(ref)
     val read = Rawi.library.readChapters(ref)
     var chapterMenu by remember { mutableStateOf<Int?>(null) }
+    var pickingLists by remember { mutableStateOf(false) }
 
     LaunchedEffect(chapters, saved) {
         val list = chapters ?: return@LaunchedEffect
@@ -154,10 +162,17 @@ fun MangaScreen(ref: MangaRef) {
             }
             item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ Rawi.library.toggle(current) }) {
+                    OutlinedButton({
+                        Rawi.library.toggle(current)
+                        // Adding asks which lists it goes in, as long as there are lists.
+                        if (!saved && Rawi.library.lists.isNotEmpty()) pickingLists = true
+                    }) {
                         Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(if (saved) "In library" else "Add to library")
+                    }
+                    if (saved) {
+                        FilledTonalIconButton({ pickingLists = true }) { Icon(Icons.AutoMirrored.Filled.List, "Lists") }
                     }
                     val list = chapters
                     if (!list.isNullOrEmpty()) {
@@ -262,6 +277,7 @@ fun MangaScreen(ref: MangaRef) {
             }
         }
     }
+    if (pickingLists) ListPickerDialog(current) { pickingLists = false }
 }
 
 private fun statusText(status: Int) = when (status) {

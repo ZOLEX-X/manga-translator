@@ -40,6 +40,10 @@ private data class LibraryData(
     val chapters: Map<String, List<String>> = emptyMap(),
     /** Series shown in History; removing one from History keeps its progress. */
     val seen: Map<String, MangaRef> = emptyMap(),
+    /** The user's library lists, in their order. */
+    val lists: List<String> = listOf("Manga", "Manhwa", "Manhua"),
+    /** Lists each saved series is in. */
+    val mangaLists: Map<String, Set<String>> = emptyMap(),
 )
 
 data class HistoryEntry(val manga: MangaRef, val progress: Progress)
@@ -77,6 +81,30 @@ class Library(context: Context) {
     fun progress(manga: MangaRef): Progress? = data.value.progress[manga.key]
 
     fun readChapters(manga: MangaRef): Set<String> = data.value.readChapters[manga.key].orEmpty()
+
+    val lists: List<String> get() = data.value.lists
+
+    fun listsOf(manga: MangaRef): Set<String> = data.value.mangaLists[manga.key].orEmpty()
+
+    fun setLists(manga: MangaRef, lists: Set<String>) = update { it.copy(mangaLists = it.mangaLists + (manga.key to lists)) }
+
+    fun addList(name: String) = update { d ->
+        val n = name.trim()
+        if (n.isEmpty() || n in d.lists) d else d.copy(lists = d.lists + n)
+    }
+
+    fun renameList(old: String, new: String) = update { d ->
+        val name = new.trim()
+        if (name.isEmpty() || name in d.lists) return@update d
+        d.copy(
+            lists = d.lists.map { if (it == old) name else it },
+            mangaLists = d.mangaLists.mapValues { (_, lists) -> if (old in lists) lists - old + name else lists },
+        )
+    }
+
+    fun deleteList(name: String) = update { d ->
+        d.copy(lists = d.lists - name, mangaLists = d.mangaLists.mapValues { it.value - name })
+    }
 
     /** Unread chapters of a series, or null until its chapter list has been loaded once. */
     fun unread(manga: MangaRef): Int? = data.value.chapters[manga.key]?.let { urls ->
