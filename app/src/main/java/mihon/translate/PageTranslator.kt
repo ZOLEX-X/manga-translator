@@ -162,6 +162,7 @@ object PageTranslator {
                 val glossary = prefs.translateGlossary.get().hashCode()
                 "${TranslateEngine.AI.name}:${provider.name}:$model:$glossary"
             }
+            is PhoneAiTranslator -> "${TranslateEngine.PHONE_AI.name}:${prefs.translateGlossary.get().hashCode()}"
             else -> TranslateEngine.GOOGLE.name
         }
         val cache = cache ?: TranslationCache(File(context.cacheDir, "translated_pages")).also { cache = it }
@@ -350,7 +351,7 @@ object PageTranslator {
         return translator.translate(text).await()
     }
 
-    private fun onlineTranslator(
+    private suspend fun onlineTranslator(
         context: Context,
         engine: TranslateEngine,
         target: TranslateTarget,
@@ -375,16 +376,30 @@ object PageTranslator {
                     model = prefs.translateAiModel.get().trim(),
                     baseUrl = prefs.translateAiUrl.get().trim(),
                     targetName = target.englishName,
-                    memory = series?.mangaId?.let {
-                        SeriesMemory.forSeries(File(context.filesDir, "translate_memory"), it)
-                    },
+                    memory = seriesMemory(context, series),
+                    userGlossary = AiPrompt.parseUserGlossary(prefs.translateGlossary.get()),
+                )
+            }
+            TranslateEngine.PHONE_AI -> {
+                if (PhoneAiModel.state(context) != PhoneAiModel.State.Ready) {
+                    warn(context, "The offline AI isn't downloaded yet, using basic offline translation")
+                    return null
+                }
+                PhoneAiTranslator(
+                    context = context,
+                    targetName = target.englishName,
+                    memory = seriesMemory(context, series),
                     userGlossary = AiPrompt.parseUserGlossary(prefs.translateGlossary.get()),
                 )
             }
         }
     }
 
-    private var warnedOnlineFailure = false
+    private fun seriesMemory(context: Context, series: SeriesInfo?): SeriesMemory? =
+        series?.mangaId?.let { SeriesMemory.forSeries(File(context.filesDir, "translate_memory"), it) }
+
+    private const val WARNING_GAP_MS = 20_000L
+    private var lastWarning = 0L
 
     /** Null when the online engine fails, so the page falls back to offline translation. */
     private suspend fun tryOnline(
@@ -399,11 +414,16 @@ object PageTranslator {
     } catch (e: Exception) {
         if (strict || e is CancellationException) throw e
         logcat(LogPriority.WARN, e) { "Online translation failed, using offline" }
-        if (!warnedOnlineFailure) {
-            warnedOnlineFailure = true
-            withContext(Dispatchers.Main) { context.toast("Online translation failed, using offline: ${e.message}") }
-        }
+        warn(context, "AI translation failed, so this page used basic offline translation: ${e.message}")
         null
+    }
+
+    // At most one warning every few seconds, since several pages are translated at once.
+    private suspend fun warn(context: Context, message: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastWarning < WARNING_GAP_MS) return
+        lastWarning = now
+        withContext(Dispatchers.Main) { context.toast(message) }
     }
 
     /** A small JPEG of the bubble and a margin around it, so a model that can see reads the text itself. */

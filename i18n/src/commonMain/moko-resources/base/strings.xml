@@ -1124,5 +1124,11 @@
     <string name="pref_translate_ai_url">Server address</string>
     <string name="pref_translate_ai_url_summary">Leave empty for the default: %s. For Ollama or LM Studio, use your PC\'s address.</string>
     <string name="pref_translate_glossary">My glossary</string>
+    <string name="pref_translate_phone_ai_model">Offline AI model</string>
+    <string name="pref_translate_phone_ai_missing">Not downloaded. Tap to download Gemma 4, about 2.6 GB (use Wi-Fi). After that it translates with no internet.</string>
+    <string name="pref_translate_phone_ai_downloading">Downloading, %d%%</string>
+    <string name="pref_translate_phone_ai_failed">Download failed. Tap to try again.</string>
+    <string name="pref_translate_phone_ai_ready">Ready, translates with no internet. Tap to delete it and free 2.6 GB.</string>
+    <string name="pref_translate_phone_ai_not_downloaded">Download the offline AI first in Settings, Reader, Translation. Until then, pages use basic offline translation.</string>
     <string name="pref_translate_glossary_summary">Your own names and words, one per line or separated by ;, like Yunseop = يونسوب. The AI also learns names for each series by itself.</string>
 </resources>

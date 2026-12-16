@@ -1,9 +1,13 @@
 package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import eu.kanade.presentation.more.settings.Preference
@@ -11,15 +15,21 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
 import mihon.translate.AiProvider
+import mihon.translate.PhoneAiModel
 import mihon.translate.TranslateEngine
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import java.text.NumberFormat
+import kotlin.time.Duration.Companion.seconds
 
 @Serializable
 data object SettingsReaderScreen : SearchableSettings {
@@ -86,6 +96,17 @@ data object SettingsReaderScreen : SearchableSettings {
         val provider by readerPreferences.translateAiProvider.collectAsState()
         val aiKey = remember(provider) { readerPreferences.translateAiKey(provider) }
         val usesAi = engine == TranslateEngine.AI
+        val usesPhoneAi = engine == TranslateEngine.PHONE_AI
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var phoneAi by remember { mutableStateOf(PhoneAiModel.state(context)) }
+        LaunchedEffect(usesPhoneAi) {
+            // The system downloader reports progress only when asked, so it's read while this screen is open.
+            while (usesPhoneAi) {
+                phoneAi = withContext(Dispatchers.IO) { PhoneAiModel.state(context) }
+                delay(1.seconds)
+            }
+        }
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_translation),
             preferenceItems = listOf(
@@ -93,6 +114,25 @@ data object SettingsReaderScreen : SearchableSettings {
                     preference = readerPreferences.translateEngine,
                     entries = TranslateEngine.entries.associateWith { it.label },
                     title = stringResource(MR.strings.pref_translate_engine),
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_translate_phone_ai_model),
+                    subtitle = when (val state = phoneAi) {
+                        PhoneAiModel.State.Missing -> stringResource(MR.strings.pref_translate_phone_ai_missing)
+                        is PhoneAiModel.State.Downloading ->
+                            stringResource(MR.strings.pref_translate_phone_ai_downloading, state.percent)
+                        PhoneAiModel.State.Failed -> stringResource(MR.strings.pref_translate_phone_ai_failed)
+                        PhoneAiModel.State.Ready -> stringResource(MR.strings.pref_translate_phone_ai_ready)
+                    },
+                    visible = usesPhoneAi,
+                    onClick = {
+                        when (phoneAi) {
+                            PhoneAiModel.State.Missing, PhoneAiModel.State.Failed -> PhoneAiModel.download(context)
+                            PhoneAiModel.State.Ready -> scope.launch { PhoneAiModel.delete(context) }
+                            is PhoneAiModel.State.Downloading -> Unit
+                        }
+                        phoneAi = PhoneAiModel.state(context)
+                    },
                 ),
                 Preference.PreferenceItem.ListPreference(
                     preference = readerPreferences.translateAiProvider,
@@ -122,7 +162,7 @@ data object SettingsReaderScreen : SearchableSettings {
                     preference = readerPreferences.translateGlossary,
                     title = stringResource(MR.strings.pref_translate_glossary),
                     subtitle = stringResource(MR.strings.pref_translate_glossary_summary),
-                    visible = usesAi,
+                    visible = usesAi || usesPhoneAi,
                 ),
             ),
         )

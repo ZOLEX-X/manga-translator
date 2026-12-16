@@ -206,6 +206,7 @@ dependencies {
 
     implementation(projects.i18n)
     implementation(libs.bundles.mlkit)
+    implementation(libs.litertlm.android)
     implementation(projects.icons.customMaterialSymbols)
     implementation(projects.icons.materialSymbols)
     implementation(projects.icons.simpleIcons)

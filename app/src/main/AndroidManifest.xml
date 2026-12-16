@@ -49,6 +49,15 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Tachiyomi">
 
+        <!-- GPU drivers for the on-phone translation AI; phones without them use the CPU. -->
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libvndksupport.so"
+            android:required="false" />
+
+
         <activity
             android:name=".ui.main.MainActivity"
             android:exported="true"

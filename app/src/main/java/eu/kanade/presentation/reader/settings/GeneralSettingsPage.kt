@@ -8,11 +8,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
+import mihon.translate.PhoneAiModel
 import mihon.translate.TranslateEngine
 import mihon.translate.TranslateSource
 import mihon.translate.TranslateTarget
@@ -99,6 +102,15 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         if (translateEngine == TranslateEngine.AI && translateAiKey.isBlank()) {
             Text(
                 text = stringResource(MR.strings.pref_translate_ai_key_missing),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
+            )
+        }
+        val context = LocalContext.current
+        val phoneAiReady = remember(translateEngine) { PhoneAiModel.state(context) == PhoneAiModel.State.Ready }
+        if (translateEngine == TranslateEngine.PHONE_AI && !phoneAiReady) {
+            Text(
+                text = stringResource(MR.strings.pref_translate_phone_ai_not_downloaded),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
             )

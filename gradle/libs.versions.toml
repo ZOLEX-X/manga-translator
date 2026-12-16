@@ -87,6 +87,7 @@ mlkit-text-recognition-chinese = { module = "com.google.mlkit:text-recognition-c
 mlkit-text-recognition-devanagari = { module = "com.google.mlkit:text-recognition-devanagari", version.ref = "mlkit-text-recognition" }
 mlkit-language-id = { module = "com.google.mlkit:language-id", version = "17.0.6" }
 mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
+litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version = "0.20.1" }
 aboutLibraries-compose = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
 android-desugar = { module = "com.android.tools:desugar_jdk_libs", version.ref = "android-desugar" }
 android-gradle = { module = "com.android.tools.build:gradle", version.ref = "android-gradle" }

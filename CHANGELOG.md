@@ -18,6 +18,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Sound effects drawn over the artwork are left as they are, and the source language follows the extension's language
 - AI translation is much faster: Gemini thinks less per page and several pages are translated at the same time
 - Downloaded chapters are saved already translated, so they read instantly and offline
+- New "AI on this phone" translator: download Google's Gemma 4 once (about 2.6 GB) and it translates with no internet
+- When an AI translator fails and a page falls back to basic translation, the app now says so
 
 ## [Unreleased]
 ### Added

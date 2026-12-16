@@ -61,6 +61,12 @@ class ReaderPreferences(
     /** Blank means the provider's default model. */
     val translateAiModel: Preference<String> = preferenceStore.getString("pref_reader_translate_ai_model_v2", "")
 
+    /** The system download of the on-phone AI model, or -1. */
+    val translatePhoneAiDownload: Preference<Long> = preferenceStore.getLong(
+        Preference.appStateKey("pref_reader_translate_phone_ai_download"),
+        -1,
+    )
+
     /** Blank means the provider's own address. */
     val translateAiUrl: Preference<String> = preferenceStore.getString("pref_reader_translate_ai_url", "")
 

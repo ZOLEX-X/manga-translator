@@ -12,9 +12,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 enum class TranslateEngine(val label: String) {
-    OFFLINE("Offline"),
+    OFFLINE("Basic offline"),
     GOOGLE("Google (online)"),
     AI("AI (your key)"),
+    PHONE_AI("AI on this phone"),
 }
 
 /** One bubble as the translator gets it: OCR text and, for engines that can see, its picture. */

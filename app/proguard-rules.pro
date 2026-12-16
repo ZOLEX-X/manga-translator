@@ -96,3 +96,7 @@
 -keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.internal.mlkit_** { *; }
 -keep class com.google.android.gms.internal.mlkit_vision_text_common.** { *; }
+
+# LiteRT-LM's native code calls back into these classes by name.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
