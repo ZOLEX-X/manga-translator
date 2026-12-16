@@ -81,7 +81,7 @@ object PageTranslator {
     }
 
     /** Null when the page has no text. */
-    private suspend fun translate(
+    internal suspend fun translate(
         context: Context,
         page: Buffer,
         source: TranslateSource,

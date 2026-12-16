@@ -91,3 +91,8 @@
     public <init>();
     public void destroy();
 }
+
+# ML Kit's native OCR and translation code reads these classes' fields by name.
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_text_common.** { *; }
