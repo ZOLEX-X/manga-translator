@@ -185,7 +185,7 @@ class WebtoonPageHolder(
 
         try {
             val original = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
-            val buffer = PageTranslator.translateIfEnabled(context, original)
+            val buffer = PageTranslator.translateIfEnabled(context, original, page)
             // Splitting and merging decode the image, which is CPU work
             val (source, isAnimated) = withContext(Dispatchers.Default) {
                 val source = viewer.simpleLongStrip.page.processStripImage(buffer)

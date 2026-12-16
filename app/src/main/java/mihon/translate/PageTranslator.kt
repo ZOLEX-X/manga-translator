@@ -31,8 +31,15 @@ import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,6 +49,8 @@ import mihon.app.di.appGraph
 import okio.Buffer
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.max
@@ -65,20 +74,92 @@ object PageTranslator {
     // One page at a time keeps memory bounded and stops parallel model downloads.
     private val mutex = Mutex()
 
-    /** Returns [page] translated when the reader setting is on, otherwise [page] unchanged. */
-    suspend fun translateIfEnabled(context: Context, page: Buffer): Buffer {
+    private const val PREFETCH_PAGES = 3
+
+    // Bump when translation or drawing changes, so old cached pages aren't reused.
+    private const val CACHE_VERSION = 1
+
+    private var cache: TranslationCache? = null
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var prefetchJob: Job? = null
+
+    // Pages on screen go first: background work stops while one of them waits.
+    private val visibleWaiting = AtomicInteger(0)
+
+    // Set when an online engine failed and offline was used, so that page isn't cached.
+    private var usedFallback = false
+
+    /**
+     * Returns [page] translated when the reader setting is on, otherwise [page] unchanged.
+     * With [readerPage], the next pages of its chapter are translated ahead in the background.
+     */
+    suspend fun translateIfEnabled(context: Context, page: Buffer, readerPage: ReaderPage? = null): Buffer {
         val prefs = context.appGraph.readerPreferences
         if (!prefs.translatePages.get() || ImageUtil.isAnimatedAndSupported(page)) return page
         return try {
             withContext(Dispatchers.Default) {
-                val target = prefs.translateTarget.get()
-                val online = onlineTranslator(context, prefs.translateEngine.get(), target)
-                mutex.withLock { translate(context, page, prefs.translateSource.get(), target, online) }
-            } ?: page
+                visibleWaiting.incrementAndGet()
+                val translated = try {
+                    translateCached(context, page)
+                } finally {
+                    visibleWaiting.decrementAndGet()
+                }
+                readerPage?.let { prefetchAfter(context, it) }
+                translated
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Page translation failed" }
             withContext(Dispatchers.Main) { context.toast("Translation failed: ${e.message}") }
             page
+        }
+    }
+
+    private suspend fun translateCached(context: Context, page: Buffer, isPrefetch: Boolean = false): Buffer {
+        val prefs = context.appGraph.readerPreferences
+        val source = prefs.translateSource.get()
+        val target = prefs.translateTarget.get()
+        val online = onlineTranslator(context, prefs.translateEngine.get(), target)
+        val engineKey = when (online) {
+            null -> TranslateEngine.OFFLINE.name
+            is GeminiTranslator -> "${TranslateEngine.AI.name}:${prefs.translateAiModel.get().trim()}"
+            else -> TranslateEngine.GOOGLE.name
+        }
+        val cache = cache ?: TranslationCache(File(context.cacheDir, "translated_pages")).also { cache = it }
+        val key = cache.key(page, "$CACHE_VERSION|${source.name}|${target.name}|$engineKey")
+
+        cache.get(key)?.let { return if (it.size == 0L) page else it }
+        return mutex.withLock {
+            // A page waiting on screen goes before any further background page.
+            if (isPrefetch && visibleWaiting.get() > 0) return@withLock page
+            // Another call may have translated it while this one waited.
+            cache.get(key)?.let { return@withLock if (it.size == 0L) page else it }
+            usedFallback = false
+            val translated = translate(context, page, source, target, online)
+            if (!usedFallback) cache.put(key, translated)
+            translated ?: page
+        }
+    }
+
+    private fun prefetchAfter(context: Context, current: ReaderPage) {
+        val pages = runCatching { current.chapter.pages }.getOrNull() ?: return
+        val upcoming = pages.drop(current.index + 1).take(PREFETCH_PAGES)
+        prefetchJob?.cancel()
+        prefetchJob = prefetchScope.launch {
+            for (next in upcoming) {
+                if (visibleWaiting.get() > 0) break
+                // Only pages the reader already downloaded; prefetching never starts a download.
+                if (next.status != Page.State.Ready) continue
+                val stream = next.stream ?: continue
+                try {
+                    val bytes = withContext(Dispatchers.IO) { stream().use { Buffer().readFrom(it) } }
+                    if (ImageUtil.isAnimatedAndSupported(bytes)) continue
+                    translateCached(context, bytes, isPrefetch = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN, e) { "Translating page ${next.number} ahead failed" }
+                }
+            }
         }
     }
 
@@ -202,6 +283,7 @@ object PageTranslator {
         translator.translate(texts, "auto", target.code)
     } catch (e: Exception) {
         logcat(LogPriority.WARN, e) { "Online translation failed, using offline" }
+        usedFallback = true
         if (!warnedOnlineFailure) {
             warnedOnlineFailure = true
             withContext(Dispatchers.Main) { context.toast("Online translation failed, using offline: ${e.message}") }

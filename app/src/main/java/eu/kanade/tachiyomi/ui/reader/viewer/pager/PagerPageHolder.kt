@@ -145,7 +145,7 @@ class PagerPageHolder(
 
         try {
             val original = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
-            val buffer = PageTranslator.translateIfEnabled(context, original)
+            val buffer = PageTranslator.translateIfEnabled(context, original, page)
             // Splitting, merging and sampling the background decode the image, which is CPU work
             val (source, isAnimated, background) = withContext(Dispatchers.Default) {
                 val source = viewer.simplePaged.processPagedImage(item, buffer, viewer is L2RPagerViewer) {
