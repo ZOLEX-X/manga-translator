@@ -8,10 +8,13 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
+import android.os.PowerManager
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
@@ -54,6 +57,7 @@ import okio.Buffer
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -96,6 +100,13 @@ object PageTranslator {
     private const val DOWNLOAD_TRIES = 4
 
     private var cache: TranslationCache? = null
+
+    // shortcut: kept pages aren't removed with their chapter, only oldest first past this size.
+    private const val KEPT_BYTES = 2L * 1024 * 1024 * 1024
+    private var kept: TranslationCache? = null
+
+    private const val QUEUE_DIR = "translate_queue"
+    private var queueJob: Job? = null
     private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var prefetchJob: Job? = null
 
@@ -113,26 +124,32 @@ object PageTranslator {
     /**
      * Returns [page] translated when the reader setting is on, otherwise [page] unchanged.
      * With [readerPage], the next pages of its chapter are translated ahead in the background.
+     * [onWait] runs before a page that isn't saved translated gets translated, to show the original meanwhile.
      */
     suspend fun translateIfEnabled(
         context: Context,
         page: Buffer,
         readerPage: ReaderPage? = null,
         series: SeriesInfo? = null,
+        onWait: (suspend () -> Unit)? = null,
     ): Buffer {
         val prefs = context.appGraph.readerPreferences
         if (!prefs.translatePages.get() || ImageUtil.isAnimatedAndSupported(page)) return page
+        // Downloads left to translate when the app last closed carry on.
+        startQueue(context)
         return try {
             withContext(Dispatchers.Default) {
                 visibleWaiting.incrementAndGet()
                 val translated = try {
-                    translateCached(context, page, series)
+                    translateCached(context, page, series, onWait = onWait)
                 } finally {
                     visibleWaiting.decrementAndGet()
                 }
                 readerPage?.let { prefetchAfter(context, it, series) }
                 translated
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Page translation failed" }
             withContext(Dispatchers.Main) { context.toast("Translation failed: ${e.message}") }
@@ -140,13 +157,19 @@ object PageTranslator {
         }
     }
 
-    /** With [strict], an online failure throws instead of falling back to offline translation. */
+    /**
+     * With [strict], an online failure throws instead of falling back to offline translation. With [keep],
+     * the result is also kept for good, for downloaded chapters. [onWait] runs when the page has to be
+     * translated rather than read from disk.
+     */
     private suspend fun translateCached(
         context: Context,
         page: Buffer,
         series: SeriesInfo?,
         isPrefetch: Boolean = false,
         strict: Boolean = false,
+        keep: Boolean = false,
+        onWait: (suspend () -> Unit)? = null,
     ): Buffer {
         if (TranslatedMark.isTranslated(page)) return page
         val prefs = context.appGraph.readerPreferences
@@ -166,9 +189,15 @@ object PageTranslator {
             else -> TranslateEngine.GOOGLE.name
         }
         val cache = cache ?: TranslationCache(File(context.cacheDir, "translated_pages")).also { cache = it }
+        val kept = kept ?: TranslationCache(File(context.filesDir, "translated_downloads"), KEPT_BYTES)
+            .also { kept = it }
         val key = cache.key(page, "$CACHE_VERSION|${source.name}|${target.name}|$engineKey")
 
-        cache.get(key)?.let { return if (it.size == 0L) page else it }
+        kept.get(key)?.let { return if (it.size == 0L) page else it }
+        cache.get(key)?.let { hit ->
+            if (keep) kept.put(key, hit)
+            return if (hit.size == 0L) page else hit
+        }
         // A page waiting on screen goes before any further background page.
         if (isPrefetch && visibleWaiting.get() > 0) return page
 
@@ -181,52 +210,82 @@ object PageTranslator {
                 }
             }
         }
+        onWait?.invoke()
         val result = try {
             job.await()
         } finally {
             synchronized(running) { if (running[key] === job) running.remove(key) }
         }
         check(!strict || !result.fellBack) { "Online translation failed" }
+        if (keep) kept.put(key, result.page)
         return result.page?.copy() ?: page
     }
 
     /**
-     * Translates a downloaded page in place when translation is on, so the chapter reads offline.
-     * Returns false when it still failed after a few tries; the page is then translated while reading.
+     * Queues a page the downloader just saved to be translated in the background, so the download
+     * itself runs at full speed. Pages are kept translated for good; a page that keeps failing is
+     * translated while reading instead.
      */
-    suspend fun translateDownloadedPage(context: Context, dir: UniFile, file: UniFile, series: SeriesInfo): Boolean {
-        if (!context.appGraph.readerPreferences.translatePages.get()) return true
-        val name = file.name ?: return true
-        val base = name.substringBeforeLast('.')
-        // Written beside the page and swapped in, so stopping halfway never leaves half a page. The
-        // downloader skips ".tmp" files when it counts and resumes pages.
-        val tempName = "$base.translated.tmp"
-        dir.findFile(tempName)?.delete()
-        val page = file.openInputStream().use { Buffer().readFrom(it) }
-        if (TranslatedMark.isTranslated(page) || ImageUtil.isAnimatedAndSupported(page)) return true
+    fun queueDownloadedPage(context: Context, file: UniFile, series: SeriesInfo) {
+        if (!context.appGraph.readerPreferences.translatePages.get()) return
+        val name = "${series.mangaId}~${series.sourceLang}~${System.nanoTime()}"
+        val queue = File(context.filesDir, QUEUE_DIR).apply { mkdirs() }
+        try {
+            file.openInputStream().use { input -> File(queue, name).outputStream().use { input.copyTo(it) } }
+        } catch (e: IOException) {
+            // The download matters more; this page is translated while reading instead.
+            logcat(LogPriority.WARN, e) { "Couldn't queue ${file.name} for translation" }
+            File(queue, name).delete()
+            return
+        }
+        startQueue(context)
+    }
 
+    private fun startQueue(context: Context) {
+        synchronized(this) {
+            if (queueJob?.isActive == true) return
+            queueJob = workScope.launch { runQueue(context) }
+        }
+    }
+
+    // One page at a time, oldest first, and only while no page on screen waits.
+    private suspend fun runQueue(context: Context) {
+        val queue = File(context.filesDir, QUEUE_DIR)
+        while (true) {
+            val next = queue.listFiles()?.minByOrNull { it.name } ?: return
+            while (visibleWaiting.get() > 0 || isHot(context)) delay(5.seconds)
+            val (mangaId, sourceLang) = next.name.split('~')
+            val series = SeriesInfo(mangaId.toLongOrNull(), sourceLang.takeIf { it != "null" })
+            val page = Buffer().also { buffer -> next.inputStream().use { buffer.readFrom(it) } }
+            if (!ImageUtil.isAnimatedAndSupported(page)) translateWithRetries(context, page, series)
+            next.delete()
+        }
+    }
+
+    // Translating ahead keeps the processor busy; a warm phone gets a rest so it doesn't overheat and lag.
+    private fun isHot(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val power = context.getSystemService<PowerManager>() ?: return false
+        return power.currentThermalStatus >= PowerManager.THERMAL_STATUS_LIGHT
+    }
+
+    private suspend fun translateWithRetries(context: Context, page: Buffer, series: SeriesInfo) {
         repeat(DOWNLOAD_TRIES) { attempt ->
             try {
-                val translated = translateCached(context, page, series, strict = true)
-                // Unmarked means the page has no text to translate.
-                if (!TranslatedMark.isTranslated(translated)) return true
-                val temp = dir.createFile(tempName) ?: error("Can't create $tempName")
-                temp.openOutputStream().use { translated.writeTo(it) }
-                file.delete()
-                temp.renameTo("$base.jpg")
-                return true
+                translateCached(context, page, series, strict = true, keep = true)
+                return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "Translating downloaded page $name failed (try ${attempt + 1})" }
+                logcat(LogPriority.WARN, e) { "Translating a downloaded page failed (try ${attempt + 1})" }
                 // Long waits ride out the per-minute limits of free AI keys: 10, 20 then 40 seconds.
                 if (attempt < DOWNLOAD_TRIES - 1) delay((10L shl attempt).seconds)
             }
         }
-        return false
     }
 
     private fun prefetchAfter(context: Context, current: ReaderPage, series: SeriesInfo?) {
+        if (isHot(context)) return
         val pages = runCatching { current.chapter.pages }.getOrNull() ?: return
         val upcoming = pages.drop(current.index + 1).take(PREFETCH_PAGES)
         prefetchJob?.cancel()
@@ -277,7 +336,10 @@ object PageTranslator {
     private suspend fun readText(page: Buffer, script: OcrScript, withCrops: Boolean): PageText? {
         val bitmap = BitmapFactory.decodeStream(page.peek().inputStream()) ?: return null
         try {
+            // Text over artwork rather than a flat bubble is a sound effect or a sign: covering it would
+            // hide the art, so it stays as drawn and isn't sent to the translator at all.
             val bubbles = BubbleGrouper.group(recognize(bitmap, script))
+                .filter { sampleBackground(bitmap, it.box).second >= MIN_FLAT_SHARE }
             if (bubbles.isEmpty()) return null
             return PageText(bubbles, if (withCrops) bubbles.map { cropForAi(bitmap, it.box) } else null)
         } finally {
@@ -461,10 +523,7 @@ object PageTranslator {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         for (bubble in bubbles) {
             if (bubble.translation.isBlank()) continue
-            val (background, share) = sampleBackground(bitmap, bubble.box)
-            // Text over artwork rather than a flat bubble is a sound effect or a sign: covering
-            // it with a box hides the art, so it stays as drawn.
-            if (share < MIN_FLAT_SHARE) continue
+            val background = sampleBackground(bitmap, bubble.box).first
             fill.color = background
             val cover = bubble.box.inflate(4f)
             canvas.drawRoundRect(RectF(cover.left, cover.top, cover.right, cover.bottom), 6f, 6f, fill)

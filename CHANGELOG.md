@@ -20,6 +20,9 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Downloaded chapters are saved already translated, so they read instantly and offline
 - New "AI on this phone" translator: download Google's Gemma 4 once (about 2.6 GB) and it translates with no internet
 - When an AI translator fails and a page falls back to basic translation, the app now says so
+- Long-strip pages show at once and the translation appears on them when it's ready, so scrolling no longer waits
+- Chapters download at full speed and are translated afterwards in the background, pausing while you read or when the phone gets warm
+- The offline AI does less work per page, skipping pages with only sound effects, so it is faster and keeps the phone cooler
 
 ## [Unreleased]
 ### Added

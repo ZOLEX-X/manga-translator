@@ -186,35 +186,46 @@ class WebtoonPageHolder(
 
         try {
             val original = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
+            var showingOriginal = false
             val buffer = PageTranslator.translateIfEnabled(
                 context,
                 original,
                 page,
                 SeriesInfo(viewer.activity.viewModel.manga?.id, viewer.activity.viewModel.source?.lang),
+                // The original shows while the page is translated, so scrolling never waits on the translator.
+                onWait = {
+                    show(original.copy())
+                    showingOriginal = true
+                },
             )
-            // Splitting and merging decode the image, which is CPU work
-            val (source, isAnimated) = withContext(Dispatchers.Default) {
-                val source = viewer.simpleLongStrip.page.processStripImage(buffer)
-                val isAnimated = ImageUtil.isAnimatedAndSupported(source)
-                Pair(source, isAnimated)
-            }
-            withContext(Dispatchers.Main) {
-                frame.setImage(
-                    source,
-                    isAnimated,
-                    ReaderPageImageView.Config(
-                        zoomDuration = viewer.general.doubleTapAnimDuration,
-                        minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                        cropBorders = viewer.longStrip.cropBorders,
-                    ),
-                )
-                removeErrorLayout()
-            }
+            // A page with nothing to translate comes back as the original, which is already showing.
+            if (!showingOriginal || buffer !== original) show(buffer)
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withContext(Dispatchers.Main) {
                 setError(e)
             }
+        }
+    }
+
+    private suspend fun show(buffer: Buffer) {
+        // Splitting and merging decode the image, which is CPU work
+        val (source, isAnimated) = withContext(Dispatchers.Default) {
+            val source = viewer.simpleLongStrip.page.processStripImage(buffer)
+            val isAnimated = ImageUtil.isAnimatedAndSupported(source)
+            Pair(source, isAnimated)
+        }
+        withContext(Dispatchers.Main) {
+            frame.setImage(
+                source,
+                isAnimated,
+                ReaderPageImageView.Config(
+                    zoomDuration = viewer.general.doubleTapAnimDuration,
+                    minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                    cropBorders = viewer.longStrip.cropBorders,
+                ),
+            )
+            removeErrorLayout()
         }
     }
 

@@ -70,7 +70,6 @@ import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -467,7 +466,6 @@ class Downloader(
             }
 
             download.status = Download.State.DOWNLOADING
-            val untranslatedPages = AtomicInteger()
 
             // Start downloading images, consider we can have downloaded images already
             coroutineScope {
@@ -485,7 +483,7 @@ class Downloader(
                             }
                         }
 
-                        getOrDownloadImage(page, index + 1, download, tmpDir, untranslatedPages)
+                        getOrDownloadImage(page, index + 1, download, tmpDir)
                         notifier.onProgressChange(download)
                     }.invokeOnCompletion { slots.release() }
                 }
@@ -497,16 +495,6 @@ class Downloader(
             if (!isDownloadSuccessful(download, tmpDir)) {
                 download.status = Download.State.ERROR
                 return
-            }
-            if (untranslatedPages.get() > 0) {
-                notifier.onWarning(
-                    context.stringResource(
-                        MR.strings.download_pages_not_translated,
-                        untranslatedPages.get(),
-                        download.chapter.name,
-                    ),
-                    mangaId = download.manga.id,
-                )
             }
 
             createComicInfoFile(
@@ -543,15 +531,8 @@ class Downloader(
      * @param pageNumber the position of the page in the chapter, from 1.
      * @param download the download of the page.
      * @param tmpDir the temporary directory of the download.
-     * @param untranslatedPages counts pages that stay untranslated after a failure.
      */
-    private suspend fun getOrDownloadImage(
-        page: Page,
-        pageNumber: Int,
-        download: Download,
-        tmpDir: UniFile,
-        untranslatedPages: AtomicInteger,
-    ) {
+    private suspend fun getOrDownloadImage(page: Page, pageNumber: Int, download: Download, tmpDir: UniFile) {
         // If the image URL is empty, do nothing
         if (page.imageUrl == null) {
             return
@@ -571,11 +552,8 @@ class Downloader(
                 ?: copyImageFromCache(page.imageUrl!!, tmpDir, filename)
                 ?: downloadImage(page, download.source, tmpDir, filename)
 
-            // Before the page counts as done, so the download's progress includes translating it.
-            val series = SeriesInfo(download.manga.id, download.source.lang)
-            if (!PageTranslator.translateDownloadedPage(context, tmpDir, pageFile, series)) {
-                untranslatedPages.incrementAndGet()
-            }
+            // Only queued: translating takes far longer than downloading, so it runs after, in the background.
+            PageTranslator.queueDownloadedPage(context, pageFile, SeriesInfo(download.manga.id, download.source.lang))
 
             // When the page is ready, set progress (just in case) and status
             page.progress = 100

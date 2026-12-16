@@ -77,7 +77,7 @@ class AiTranslator(
     override val wantsImages: Boolean get() = provider.vision
 
     override suspend fun translate(bubbles: List<BubbleInput>, from: String, to: String): List<String?> {
-        val glossary = (memory?.glossary.orEmpty() + userGlossary)
+        val glossary = AiPrompt.relevantGlossary(memory?.glossary.orEmpty() + userGlossary, bubbles.map { it.text })
         val prompt = AiPrompt.user(bubbles.map { it.text }, glossary, memory?.recentLines.orEmpty())
         val images = if (provider.vision) bubbles.map { it.image } else emptyList()
 
@@ -304,6 +304,12 @@ object AiPrompt {
             .mapValues { it.value.jsonPrimitive.contentOrNull.orEmpty() }
             .filter { it.key.isNotBlank() && it.value.isNotBlank() }
         return Result(translations, glossary)
+    }
+
+    /** Only the terms that appear on this page, so the prompt stays short as a series' glossary grows. */
+    fun relevantGlossary(glossary: Map<String, String>, texts: List<String>): Map<String, String> {
+        val page = texts.joinToString("\n").lowercase()
+        return glossary.filterKeys { it.lowercase() in page }
     }
 
     /** "Name = translation" per line or separated by ";", as typed in settings. */

@@ -29,6 +29,12 @@ class AiPromptTest {
     }
 
     @Test
+    fun `glossary keeps only terms on the page`() {
+        val glossary = mapOf("Jiwoo" to "جيوو", "Kartein" to "كارتين")
+        AiPrompt.relevantGlossary(glossary, listOf("WHERE IS JIWOO?")) shouldBe mapOf("Jiwoo" to "جيوو")
+    }
+
+    @Test
     fun `user glossary accepts lines and semicolons`() {
         AiPrompt.parseUserGlossary("Yunseop = يونسوب; Kayden=كايدن\nbad line\n = x") shouldBe
             mapOf("Yunseop" to "يونسوب", "Kayden" to "كايدن")

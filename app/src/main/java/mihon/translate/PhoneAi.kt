@@ -12,7 +12,6 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import eu.kanade.tachiyomi.util.system.toast
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -83,7 +82,7 @@ object PhoneAiModel {
 
 /**
  * Translates a page with the model on the phone, with the same prompt, glossary and story memory as
- * the online AI, so it also reads the bubble pictures to fix OCR mistakes and skips sound effects.
+ * the online AI. Text only: reading bubble pictures took most of the phone's time and heated it up.
  */
 class PhoneAiTranslator(
     private val context: Context,
@@ -92,51 +91,46 @@ class PhoneAiTranslator(
     private val userGlossary: Map<String, String>,
 ) : PageTextTranslator {
 
-    override val wantsImages: Boolean get() = true
-
     override suspend fun translate(bubbles: List<BubbleInput>, from: String, to: String): List<String?> {
         val texts = bubbles.map { it.text }
-        val prompt = AiPrompt.user(texts, memory?.glossary.orEmpty() + userGlossary, memory?.recentLines.orEmpty())
-        val answer = PhoneAiEngine.ask(context, AiPrompt.system(targetName), prompt, bubbles.map { it.image })
+        // A short prompt is less work for the phone: only this page's terms and the last few lines.
+        val glossary = AiPrompt.relevantGlossary(memory?.glossary.orEmpty() + userGlossary, texts)
+        val recentLines = memory?.recentLines.orEmpty().takeLast(RECENT_LINES)
+        val answer = PhoneAiEngine.ask(
+            context,
+            AiPrompt.system(targetName),
+            AiPrompt.user(texts, glossary, recentLines),
+        )
         val result = AiPrompt.parse(answer, bubbles.size)
         memory?.learn(result.glossary, texts.zip(result.translations))
         return result.translations
+    }
+
+    private companion object {
+        const val RECENT_LINES = 8
     }
 }
 
 /** One loaded model for the whole app; the phone runs one page at a time. */
 private object PhoneAiEngine {
 
-    // Each picture costs a few hundred tokens of the context, so only the first bubbles of a busy page get one.
-    private const val MAX_IMAGES = 6
     private const val MAX_TOKENS = 4096
     private const val MAX_OUTPUT_TOKENS = 1024
+
+    // Leaves cores free for scrolling when the model runs on the CPU.
+    private const val CPU_THREADS = 4
 
     private val mutex = Mutex()
 
     // shortcut: the model stays loaded (about 0.7 GB) until the app closes; free it when idle if phones run short.
     private var engine: Engine? = null
 
-    // Cleared when the model fails on pictures, so later pages send text only.
-    private var picturesWork = true
-
-    suspend fun ask(context: Context, system: String, prompt: String, images: List<ByteArray?>): String =
-        mutex.withLock {
-            withContext(Dispatchers.Default) {
-                val loaded = engine ?: load(context).also { engine = it }
-                if (picturesWork && images.any { it != null }) {
-                    try {
-                        return@withContext send(loaded, system, prompt, images)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        logcat(LogPriority.WARN, e) { "On-phone AI failed with pictures, sending text only" }
-                        picturesWork = false
-                    }
-                }
-                send(loaded, system, prompt, emptyList())
-            }
+    suspend fun ask(context: Context, system: String, prompt: String): String = mutex.withLock {
+        withContext(Dispatchers.Default) {
+            val loaded = engine ?: load(context).also { engine = it }
+            send(loaded, system, prompt)
         }
+    }
 
     suspend fun close() = mutex.withLock {
         engine?.close()
@@ -152,7 +146,10 @@ private object PhoneAiEngine {
             start(context, model, Backend.GPU())
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "On-phone AI can't use the GPU, using the CPU" }
-            start(context, model, Backend.CPU())
+            withContext(Dispatchers.Main) {
+                context.toast("This phone's graphics chip can't run the offline AI, so it runs slower on the processor")
+            }
+            start(context, model, Backend.CPU(threadCount = CPU_THREADS))
         }
     }
 
@@ -160,32 +157,20 @@ private object PhoneAiEngine {
         val config = EngineConfig(
             modelPath = model.absolutePath,
             backend = backend,
-            visionBackend = backend,
             maxNumTokens = MAX_TOKENS,
-            maxNumImages = MAX_IMAGES,
             cacheDir = context.cacheDir.absolutePath,
         )
         return Engine(config).apply { initialize() }
     }
 
-    private fun send(engine: Engine, system: String, prompt: String, images: List<ByteArray?>): String {
-        val parts = buildList {
-            images.withIndex()
-                .mapNotNull { (index, image) -> image?.let { index to it } }
-                .take(MAX_IMAGES)
-                .forEach { (index, image) ->
-                    add(Content.Text("Picture of bubble ${index + 1}:"))
-                    add(Content.ImageBytes(image))
-                }
-            add(Content.Text(prompt))
-        }
+    private fun send(engine: Engine, system: String, prompt: String): String {
         val config = ConversationConfig(
             systemInstruction = Contents.of(system),
             thinkingConfig = ThinkingConfig(enableThinking = false),
             maxOutputToken = MAX_OUTPUT_TOKENS,
         )
         return engine.createConversation(config).use { conversation ->
-            val reply = conversation.sendMessage(Contents.of(parts))
+            val reply = conversation.sendMessage(prompt)
             reply.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
         }
     }
