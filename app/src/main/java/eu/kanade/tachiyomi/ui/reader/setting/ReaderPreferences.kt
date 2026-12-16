@@ -8,6 +8,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShader
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShaders
+import mihon.translate.TranslateSource
+import mihon.translate.TranslateTarget
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
@@ -21,6 +23,18 @@ class ReaderPreferences(
 ) {
 
     // region General
+
+    val translatePages: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_translate_pages", false)
+
+    val translateSource: Preference<TranslateSource> = preferenceStore.getEnum(
+        "pref_reader_translate_source",
+        TranslateSource.JAPANESE,
+    )
+
+    val translateTarget: Preference<TranslateTarget> = preferenceStore.getEnum(
+        "pref_reader_translate_target",
+        TranslateTarget.ARABIC,
+    )
 
     val pageTransitions: Preference<Boolean> = preferenceStore.getBoolean("pref_enable_transitions_key", true)
 

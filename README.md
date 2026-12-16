@@ -1,3 +1,17 @@
+# Tarjim
+
+Tarjim is a fork of [Mihon](https://github.com/mihonapp/mihon) that translates manga and manhwa pages
+into **Arabic** or **English** while you read. Everything runs on the phone: Google ML Kit reads the
+text, translates it (each language model downloads once, about 30 MB, then works offline) and the
+translation is drawn into the speech bubbles, right to left for Arabic.
+
+Turn it on in the reader: open reader settings, General, tick **Translate pages**, then pick the
+language to translate from and Arabic or English.
+
+Tarjim is not affiliated with Mihon. It keeps Mihon's library, sources and extension support.
+
+---
+
 <div align="center">
 
 <a href="https://mihon.app">

@@ -1,4 +1,5 @@
 [versions]
+mlkit-text-recognition = "16.0.1"
 aboutLibraries = "15.3.0"
 android-desugar = "2.1.5"
 android-gradle = "9.5.3"
@@ -79,6 +80,13 @@ webgpuviewer = "60"
 xmlutil = "1.0.2"
 
 [libraries]
+mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkit-text-recognition" }
+mlkit-text-recognition-japanese = { module = "com.google.mlkit:text-recognition-japanese", version.ref = "mlkit-text-recognition" }
+mlkit-text-recognition-korean = { module = "com.google.mlkit:text-recognition-korean", version.ref = "mlkit-text-recognition" }
+mlkit-text-recognition-chinese = { module = "com.google.mlkit:text-recognition-chinese", version.ref = "mlkit-text-recognition" }
+mlkit-text-recognition-devanagari = { module = "com.google.mlkit:text-recognition-devanagari", version.ref = "mlkit-text-recognition" }
+mlkit-language-id = { module = "com.google.mlkit:language-id", version = "17.0.6" }
+mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
 aboutLibraries-compose = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
 android-desugar = { module = "com.android.tools:desugar_jdk_libs", version.ref = "android-desugar" }
 android-gradle = { module = "com.android.tools.build:gradle", version.ref = "android-gradle" }
@@ -222,6 +230,7 @@ sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
 valkyrie = { id = "io.github.composegears.valkyrie", version.ref = "valkyrie" }
 
 [bundles]
+mlkit = ["mlkit-text-recognition", "mlkit-text-recognition-japanese", "mlkit-text-recognition-korean", "mlkit-text-recognition-chinese", "mlkit-text-recognition-devanagari", "mlkit-language-id", "mlkit-translate"]
 androidx-lifecycle = ["androidx-lifecycle-common", "androidx-lifecycle-process", "androidx-lifecycle-runtime", "androidx-lifecycle-viewmodel", "androidx-lifecycle-viewmodelCompose", "androidx-lifecycle-viewmodelNavigation3"]
 androidx-navigation3 = ["androidx-navigation3-runtime", "androidx-navigation3-ui"]
 coil = ["coil-core", "coil-gif", "coil-compose", "coil-network-okhttp"]

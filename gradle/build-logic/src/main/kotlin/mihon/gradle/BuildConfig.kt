@@ -24,13 +24,12 @@ val Project.Config: BuildConfig get() = object : BuildConfig {
         }
         ?: Distribution.LOCAL
 
-    override val includeTelemetry: Boolean = project.flag("include-telemetry")
-        ?: (distribution == Distribution.CI || distribution == Distribution.GITHUB)
+    // This fork has no Firebase project and no update server of its own, so both stay off unless asked for.
+    override val includeTelemetry: Boolean = project.flag("include-telemetry") ?: false
 
     override val uploadCrashlyticsMapping: Boolean = includeTelemetry && (distribution == Distribution.GITHUB)
 
-    override val enableUpdater: Boolean = project.flag("enable-updater")
-        ?: (distribution != Distribution.LOCAL)
+    override val enableUpdater: Boolean = project.flag("enable-updater") ?: false
 
     override val includeDependencyInfo: Boolean = project.flag("include-dependency-info") ?: false
 }

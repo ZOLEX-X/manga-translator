@@ -1,0 +1,237 @@
+package mihon.translate
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import androidx.core.graphics.ColorUtils
+import com.google.android.gms.tasks.Task
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.nl.languageid.LanguageIdentification
+import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
+import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import mihon.app.di.appGraph
+import okio.Buffer
+import tachiyomi.core.common.util.system.ImageUtil
+import tachiyomi.core.common.util.system.logcat
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Translates the text in a reader page on the device: ML Kit OCR finds the text, ML Kit
+ * translates it, and the translation is drawn over each bubble.
+ */
+object PageTranslator {
+
+    private const val TILE_MAX = 1600
+    private const val TILE_OVERLAP = 200
+
+    private val recognizers = mutableMapOf<OcrScript, TextRecognizer>()
+    private val translators = mutableMapOf<Pair<String, String>, Translator>()
+    private val languageId by lazy {
+        LanguageIdentification.getClient(LanguageIdentificationOptions.Builder().setConfidenceThreshold(0.6f).build())
+    }
+
+    // One page at a time keeps memory bounded and stops parallel model downloads.
+    private val mutex = Mutex()
+
+    /** Returns [page] translated when the reader setting is on, otherwise [page] unchanged. */
+    suspend fun translateIfEnabled(context: Context, page: Buffer): Buffer {
+        val prefs = context.appGraph.readerPreferences
+        if (!prefs.translatePages.get() || ImageUtil.isAnimatedAndSupported(page)) return page
+        return try {
+            withContext(Dispatchers.Default) {
+                mutex.withLock { translate(page, prefs.translateSource.get(), prefs.translateTarget.get()) }
+            } ?: page
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Page translation failed" }
+            page
+        }
+    }
+
+    /** Null when the page has no text. */
+    private suspend fun translate(page: Buffer, source: TranslateSource, target: TranslateTarget): Buffer? {
+        val options = BitmapFactory.Options().apply { inMutable = true }
+        val bitmap = BitmapFactory.decodeStream(page.peek().inputStream(), null, options) ?: return null
+
+        val bubbles = BubbleGrouper.group(recognize(bitmap, source.script))
+        if (bubbles.isEmpty()) return null
+        bubbles.forEach { it.translation = translateText(it.text, source.code, target.code) }
+
+        draw(bitmap, bubbles, target.rtl)
+        return Buffer().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it.outputStream()) }
+            .also { bitmap.recycle() }
+    }
+
+    private suspend fun recognize(bitmap: Bitmap, script: OcrScript): List<OcrLine> {
+        val recognizer = recognizers.getOrPut(script) {
+            TextRecognition.getClient(
+                when (script) {
+                    OcrScript.LATIN -> TextRecognizerOptions.DEFAULT_OPTIONS
+                    OcrScript.JAPANESE -> JapaneseTextRecognizerOptions.Builder().build()
+                    OcrScript.KOREAN -> KoreanTextRecognizerOptions.Builder().build()
+                    OcrScript.CHINESE -> ChineseTextRecognizerOptions.Builder().build()
+                    OcrScript.DEVANAGARI -> DevanagariTextRecognizerOptions.Builder().build()
+                },
+            )
+        }
+        val tiles = BubbleGrouper.tiles(bitmap.height, TILE_MAX, TILE_OVERLAP)
+        val perTile = tiles.map { tile ->
+            val slice = if (tiles.size ==
+                1
+            ) {
+                bitmap
+            } else {
+                Bitmap.createBitmap(bitmap, 0, tile.top, bitmap.width, tile.height)
+            }
+            val text = recognizer.process(InputImage.fromBitmap(slice, 0)).await()
+            if (slice !== bitmap) slice.recycle()
+            text.textBlocks.flatMap { block -> block.lines }.mapNotNull { line ->
+                val r = line.boundingBox ?: return@mapNotNull null
+                OcrLine(
+                    line.text,
+                    Box(
+                        r.left.toFloat(),
+                        r.top.toFloat(),
+                        r.right.toFloat(),
+                        r.bottom.toFloat(),
+                    ).offsetY(tile.top.toFloat()),
+                )
+            }
+        }
+        return BubbleGrouper.dedupe(perTile, tiles, TILE_OVERLAP)
+    }
+
+    private suspend fun translateText(text: String, from: String, to: String): String {
+        // OCR text can be in another language than picked, such as English sound effects on a Korean page.
+        val detected = languageId.identifyLanguage(text).await()
+        val sourceCode = TranslateLanguage.fromLanguageTag(detected) ?: TranslateLanguage.fromLanguageTag(from)
+            ?: error("Can't translate from $from")
+        val targetCode = TranslateLanguage.fromLanguageTag(to) ?: error("Can't translate to $to")
+        if (sourceCode == targetCode) return text
+
+        val translator = translators.getOrPut(sourceCode to targetCode) {
+            Translation.getClient(
+                TranslatorOptions.Builder().setSourceLanguage(sourceCode).setTargetLanguage(targetCode).build(),
+            )
+        }
+        // About 30 MB per language, once; after that translation works offline.
+        translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
+        return translator.translate(text).await()
+    }
+
+    private fun draw(bitmap: Bitmap, bubbles: List<Bubble>, rtl: Boolean) {
+        val canvas = Canvas(bitmap)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (bubble in bubbles) {
+            if (bubble.translation.isBlank()) continue
+            val background = sampleBackground(bitmap, bubble.box)
+            fill.color = background
+            val cover = bubble.box.inflate(4f)
+            canvas.drawRoundRect(RectF(cover.left, cover.top, cover.right, cover.bottom), 6f, 6f, fill)
+
+            val area = textArea(bubble)
+            val ink = if (ColorUtils.calculateLuminance(background) > 0.45) Color.BLACK else Color.WHITE
+            val layout = fitText(bubble.translation, area.width.toInt(), area.height, rtl, ink)
+            canvas.save()
+            canvas.translate(area.left, area.top + (area.height - layout.height) / 2)
+            layout.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    /** A vertical Japanese column is too narrow for horizontal text, so widen it around its center. */
+    private fun textArea(bubble: Bubble): Box {
+        if (!bubble.vertical) return bubble.box
+        val half = max(bubble.box.width, bubble.box.height * 0.7f) / 2
+        return Box(bubble.box.centerX - half, bubble.box.top, bubble.box.centerX + half, bubble.box.bottom)
+    }
+
+    /** Largest text size, by binary search, at which the text wraps inside the area. */
+    private fun fitText(text: String, width: Int, height: Float, rtl: Boolean, color: Int): StaticLayout {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        fun layout(size: Float): StaticLayout {
+            paint.textSize = size
+            return StaticLayout.Builder.obtain(text, 0, text.length, TextPaint(paint), max(1, width))
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(if (rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
+                .setLineSpacing(0f, 1.1f)
+                .build()
+        }
+        var low = 10f
+        var high = min(64f, max(low, height))
+        var best = layout(low)
+        repeat(10) {
+            val mid = (low + high) / 2
+            val candidate = layout(mid)
+            if (candidate.height <= height) {
+                best = candidate
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        return best
+    }
+
+    /** Most common color on the ring just outside the box, which is usually the bubble fill. */
+    private fun sampleBackground(bitmap: Bitmap, box: Box): Int {
+        val ring = box.inflate(3f)
+        val counts = HashMap<Int, Int>()
+        fun add(x: Int, y: Int) {
+            if (x !in 0 until bitmap.width || y !in 0 until bitmap.height) return
+            val c = bitmap.getPixel(x, y)
+            // Quantize so near-identical colors count together.
+            val key = (Color.red(c) shr 3 shl 10) or (Color.green(c) shr 3 shl 5) or (Color.blue(c) shr 3)
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+        val step = max(1, ((ring.width + ring.height) / 200).toInt())
+        for (x in ring.left.toInt()..ring.right.toInt() step step) {
+            add(x, ring.top.toInt())
+            add(x, ring.bottom.toInt())
+        }
+        for (y in ring.top.toInt()..ring.bottom.toInt() step step) {
+            add(ring.left.toInt(), y)
+            add(ring.right.toInt(), y)
+        }
+        val key = counts.maxByOrNull { it.value }?.key ?: return Color.WHITE
+        fun channel(v: Int) = (v shl 3) or (v shr 2)
+        return Color.rgb(channel(key shr 10 and 31), channel(key shr 5 and 31), channel(key and 31))
+    }
+
+    private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
+        addOnSuccessListener { cont.resume(it) }
+        addOnFailureListener { cont.resumeWithException(it) }
+        addOnCanceledListener { cont.cancel() }
+    }
+}

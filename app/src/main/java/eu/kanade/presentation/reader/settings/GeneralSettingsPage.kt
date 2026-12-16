@@ -11,6 +11,8 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
+import mihon.translate.TranslateSource
+import mihon.translate.TranslateTarget
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.SettingsChipRow
@@ -46,6 +48,37 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
 
     val flashColorPref = viewModel.preferences.flashColor
     val flashColor by flashColorPref.collectAsState()
+
+    val translatePages by viewModel.preferences.translatePages.collectAsState()
+    val translateSource by viewModel.preferences.translateSource.collectAsState()
+    val translateTarget by viewModel.preferences.translateTarget.collectAsState()
+
+    CheckboxItem(
+        label = stringResource(MR.strings.pref_translate_pages),
+        pref = viewModel.preferences.translatePages,
+    )
+
+    if (translatePages) {
+        SettingsChipRow(MR.strings.pref_translate_from) {
+            TranslateSource.entries.forEach { source ->
+                FilterChip(
+                    selected = translateSource == source,
+                    onClick = { viewModel.preferences.translateSource.set(source) },
+                    label = { Text(source.label) },
+                )
+            }
+        }
+
+        SettingsChipRow(MR.strings.pref_translate_to) {
+            TranslateTarget.entries.forEach { target ->
+                FilterChip(
+                    selected = translateTarget == target,
+                    onClick = { viewModel.preferences.translateTarget.set(target) },
+                    label = { Text(target.label) },
+                )
+            }
+        }
+    }
 
     SettingsChipRow(MR.strings.pref_reader_theme) {
         themes.forEach { (labelRes, value) ->
