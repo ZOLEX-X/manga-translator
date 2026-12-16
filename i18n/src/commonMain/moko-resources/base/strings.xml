@@ -965,6 +965,7 @@
 
     <!-- Downloads activity and service -->
     <string name="download_insufficient_space">Couldn\'t download chapters due to low storage space</string>
+    <string name="download_pages_not_translated">%1$d pages of %2$s couldn\'t be translated while downloading. They will be translated while you read.</string>
     <string name="download_queue_size_warning">Warning: large bulk downloads may lead to sources becoming slower and/or blocking %s. Tap to learn more.</string>
 
     <!-- Library update service notifications -->

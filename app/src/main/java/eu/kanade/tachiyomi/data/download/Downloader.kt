@@ -52,6 +52,8 @@ import logcat.LogPriority
 import mihon.core.archive.ZipWriter
 import mihon.core.metro.AppCoroutineScope
 import mihon.data.cache.ChapterCache
+import mihon.translate.PageTranslator
+import mihon.translate.SeriesInfo
 import nl.adaptivity.xmlutil.serialization.XML
 import okhttp3.Response
 import tachiyomi.core.common.i18n.stringResource
@@ -68,6 +70,7 @@ import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -464,6 +467,7 @@ class Downloader(
             }
 
             download.status = Download.State.DOWNLOADING
+            val untranslatedPages = AtomicInteger()
 
             // Start downloading images, consider we can have downloaded images already
             coroutineScope {
@@ -481,7 +485,7 @@ class Downloader(
                             }
                         }
 
-                        getOrDownloadImage(page, index + 1, download, tmpDir)
+                        getOrDownloadImage(page, index + 1, download, tmpDir, untranslatedPages)
                         notifier.onProgressChange(download)
                     }.invokeOnCompletion { slots.release() }
                 }
@@ -493,6 +497,16 @@ class Downloader(
             if (!isDownloadSuccessful(download, tmpDir)) {
                 download.status = Download.State.ERROR
                 return
+            }
+            if (untranslatedPages.get() > 0) {
+                notifier.onWarning(
+                    context.stringResource(
+                        MR.strings.download_pages_not_translated,
+                        untranslatedPages.get(),
+                        download.chapter.name,
+                    ),
+                    mangaId = download.manga.id,
+                )
             }
 
             createComicInfoFile(
@@ -529,8 +543,15 @@ class Downloader(
      * @param pageNumber the position of the page in the chapter, from 1.
      * @param download the download of the page.
      * @param tmpDir the temporary directory of the download.
+     * @param untranslatedPages counts pages that stay untranslated after a failure.
      */
-    private suspend fun getOrDownloadImage(page: Page, pageNumber: Int, download: Download, tmpDir: UniFile) {
+    private suspend fun getOrDownloadImage(
+        page: Page,
+        pageNumber: Int,
+        download: Download,
+        tmpDir: UniFile,
+        untranslatedPages: AtomicInteger,
+    ) {
         // If the image URL is empty, do nothing
         if (page.imageUrl == null) {
             return
@@ -546,9 +567,14 @@ class Downloader(
 
         try {
             // If the image is already downloaded, do nothing. Otherwise download from network
-            if (imageFile == null) {
-                val _ = copyImageFromCache(page.imageUrl!!, tmpDir, filename)
-                    ?: downloadImage(page, download.source, tmpDir, filename)
+            val pageFile = imageFile
+                ?: copyImageFromCache(page.imageUrl!!, tmpDir, filename)
+                ?: downloadImage(page, download.source, tmpDir, filename)
+
+            // Before the page counts as done, so the download's progress includes translating it.
+            val series = SeriesInfo(download.manga.id, download.source.lang)
+            if (!PageTranslator.translateDownloadedPage(context, tmpDir, pageFile, series)) {
+                untranslatedPages.incrementAndGet()
             }
 
             // When the page is ready, set progress (just in case) and status

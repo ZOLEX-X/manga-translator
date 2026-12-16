@@ -29,7 +29,7 @@ class PageTranslatorDeviceTest {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         val page = Buffer().readFrom(testContext.assets.open("english_page.jpg"))
 
-        val result = PageTranslator.translate(appContext, page, TranslateSource.JAPANESE, target)
+        val result = PageTranslator.translate(appContext, page, TranslateSource.JAPANESE, target).page
 
         assertNotNull("No text was found on the page", result)
         File(appContext.getExternalFilesDir(null), outName).outputStream().use { result!!.writeTo(it) }

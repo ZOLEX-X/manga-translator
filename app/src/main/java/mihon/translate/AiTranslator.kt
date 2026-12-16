@@ -228,6 +228,11 @@ class AiTranslator(
             putJsonObject("generationConfig") {
                 put("responseMimeType", "application/json")
                 put("temperature", 0.3)
+                // Flash models think at "medium" by default, which made a page take many seconds.
+                // "low" is the lowest level every current Gemini model accepts; other models reject it.
+                if (model.startsWith("gemini-")) {
+                    putJsonObject("thinkingConfig") { put("thinkingLevel", "low") }
+                }
             }
         }
         val request = Request.Builder().url("$baseUrl/models/$model:generateContent")

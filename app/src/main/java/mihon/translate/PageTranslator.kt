@@ -31,14 +31,18 @@ import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -55,6 +59,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.time.Duration.Companion.seconds
 
 /** The series a page belongs to: its id for the learned glossary, and its source's language. */
 data class SeriesInfo(val mangaId: Long?, val sourceLang: String?)
@@ -74,7 +79,8 @@ object PageTranslator {
         LanguageIdentification.getClient(LanguageIdentificationOptions.Builder().setConfidenceThreshold(0.6f).build())
     }
 
-    // One page at a time keeps memory bounded and stops parallel model downloads.
+    // Reading and drawing one page at a time keeps one page bitmap in memory and stops parallel model
+    // downloads. Online calls run outside it, so several pages wait on the network at once.
     private val mutex = Mutex()
 
     private const val PREFETCH_PAGES = 3
@@ -85,17 +91,24 @@ object PageTranslator {
     private const val AI_CROP_MAX_SIDE = 512
 
     // Bump when translation or drawing changes, so old cached pages aren't reused.
-    private const val CACHE_VERSION = 2
+    private const val CACHE_VERSION = 3
+
+    private const val DOWNLOAD_TRIES = 4
 
     private var cache: TranslationCache? = null
-    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var prefetchJob: Job? = null
+
+    // The page on screen, the pages ahead and downloads can ask for the same page; it's translated once.
+    private val running = mutableMapOf<String, Deferred<Translated>>()
 
     // Pages on screen go first: background work stops while one of them waits.
     private val visibleWaiting = AtomicInteger(0)
 
-    // Set when an online engine failed and offline was used, so that page isn't cached.
-    private var usedFallback = false
+    /** A drawn page, or null when it has no text; [fellBack] when the online engine failed and offline was used. */
+    internal class Translated(val page: Buffer?, val fellBack: Boolean)
+
+    private class PageText(val bubbles: List<Bubble>, val crops: List<ByteArray>?)
 
     /**
      * Returns [page] translated when the reader setting is on, otherwise [page] unchanged.
@@ -127,12 +140,15 @@ object PageTranslator {
         }
     }
 
+    /** With [strict], an online failure throws instead of falling back to offline translation. */
     private suspend fun translateCached(
         context: Context,
         page: Buffer,
         series: SeriesInfo?,
         isPrefetch: Boolean = false,
+        strict: Boolean = false,
     ): Buffer {
+        if (TranslatedMark.isTranslated(page)) return page
         val prefs = context.appGraph.readerPreferences
         val source = prefs.translateSource.get().resolve(series?.sourceLang)
         val target = prefs.translateTarget.get()
@@ -152,66 +168,129 @@ object PageTranslator {
         val key = cache.key(page, "$CACHE_VERSION|${source.name}|${target.name}|$engineKey")
 
         cache.get(key)?.let { return if (it.size == 0L) page else it }
-        return mutex.withLock {
-            // A page waiting on screen goes before any further background page.
-            if (isPrefetch && visibleWaiting.get() > 0) return@withLock page
-            // Another call may have translated it while this one waited.
-            cache.get(key)?.let { return@withLock if (it.size == 0L) page else it }
-            usedFallback = false
-            val translated = translate(context, page, source, target, online)
-            if (!usedFallback) cache.put(key, translated)
-            translated ?: page
+        // A page waiting on screen goes before any further background page.
+        if (isPrefetch && visibleWaiting.get() > 0) return page
+
+        val job = synchronized(running) {
+            running.getOrPut(key) {
+                val original = page.copy()
+                workScope.async {
+                    translate(context, original, source, target, online, strict)
+                        .also { if (!it.fellBack) cache.put(key, it.page) }
+                }
+            }
         }
+        val result = try {
+            job.await()
+        } finally {
+            synchronized(running) { if (running[key] === job) running.remove(key) }
+        }
+        check(!strict || !result.fellBack) { "Online translation failed" }
+        return result.page?.copy() ?: page
+    }
+
+    /**
+     * Translates a downloaded page in place when translation is on, so the chapter reads offline.
+     * Returns false when it still failed after a few tries; the page is then translated while reading.
+     */
+    suspend fun translateDownloadedPage(context: Context, dir: UniFile, file: UniFile, series: SeriesInfo): Boolean {
+        if (!context.appGraph.readerPreferences.translatePages.get()) return true
+        val name = file.name ?: return true
+        val base = name.substringBeforeLast('.')
+        // Written beside the page and swapped in, so stopping halfway never leaves half a page. The
+        // downloader skips ".tmp" files when it counts and resumes pages.
+        val tempName = "$base.translated.tmp"
+        dir.findFile(tempName)?.delete()
+        val page = file.openInputStream().use { Buffer().readFrom(it) }
+        if (TranslatedMark.isTranslated(page) || ImageUtil.isAnimatedAndSupported(page)) return true
+
+        repeat(DOWNLOAD_TRIES) { attempt ->
+            try {
+                val translated = translateCached(context, page, series, strict = true)
+                // Unmarked means the page has no text to translate.
+                if (!TranslatedMark.isTranslated(translated)) return true
+                val temp = dir.createFile(tempName) ?: error("Can't create $tempName")
+                temp.openOutputStream().use { translated.writeTo(it) }
+                file.delete()
+                temp.renameTo("$base.jpg")
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Translating downloaded page $name failed (try ${attempt + 1})" }
+                // Long waits ride out the per-minute limits of free AI keys: 10, 20 then 40 seconds.
+                if (attempt < DOWNLOAD_TRIES - 1) delay((10L shl attempt).seconds)
+            }
+        }
+        return false
     }
 
     private fun prefetchAfter(context: Context, current: ReaderPage, series: SeriesInfo?) {
         val pages = runCatching { current.chapter.pages }.getOrNull() ?: return
         val upcoming = pages.drop(current.index + 1).take(PREFETCH_PAGES)
         prefetchJob?.cancel()
-        prefetchJob = prefetchScope.launch {
+        prefetchJob = workScope.launch {
             for (next in upcoming) {
-                if (visibleWaiting.get() > 0) break
                 // Only pages the reader already downloaded; prefetching never starts a download.
                 if (next.status != Page.State.Ready) continue
                 val stream = next.stream ?: continue
-                try {
-                    val bytes = withContext(Dispatchers.IO) { stream().use { Buffer().readFrom(it) } }
-                    if (ImageUtil.isAnimatedAndSupported(bytes)) continue
-                    translateCached(context, bytes, series, isPrefetch = true)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logcat(LogPriority.WARN, e) { "Translating page ${next.number} ahead failed" }
+                launch {
+                    try {
+                        val bytes = withContext(Dispatchers.IO) { stream().use { Buffer().readFrom(it) } }
+                        if (ImageUtil.isAnimatedAndSupported(bytes)) return@launch
+                        translateCached(context, bytes, series, isPrefetch = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logcat(LogPriority.WARN, e) { "Translating page ${next.number} ahead failed" }
+                    }
                 }
             }
         }
     }
 
-    /** Null when the page has no text. */
     internal suspend fun translate(
         context: Context,
         page: Buffer,
         source: TranslateSource,
         target: TranslateTarget,
         online: PageTextTranslator? = null,
-    ): Buffer? {
+        strict: Boolean = false,
+    ): Translated {
+        val wantsImages = online?.wantsImages == true
+        val found = mutex.withLock { readText(page, source.script, wantsImages) } ?: return Translated(null, false)
+        val texts = found.bubbles.map { TextCleanup.sentenceCase(it.text) }
+        val inputs = texts.mapIndexed { i, line -> BubbleInput(line, found.crops?.get(i)) }
+
+        val onlineTranslations = online?.let { tryOnline(context, it, inputs, target, strict) }
+        val translations = onlineTranslations
+            ?: mutex.withLock { texts.map { translateText(context, it, source.code, target.code) } }
+        // Null means "leave the original": sound effects and other text drawn as art.
+        found.bubbles.zip(translations).forEach { (bubble, translation) -> bubble.translation = translation.orEmpty() }
+
+        val drawn = mutex.withLock { drawPage(page, found.bubbles, target.rtl) }
+        return Translated(drawn, fellBack = online != null && onlineTranslations == null)
+    }
+
+    /** Null when the page has no text. */
+    private suspend fun readText(page: Buffer, script: OcrScript, withCrops: Boolean): PageText? {
+        val bitmap = BitmapFactory.decodeStream(page.peek().inputStream()) ?: return null
+        try {
+            val bubbles = BubbleGrouper.group(recognize(bitmap, script))
+            if (bubbles.isEmpty()) return null
+            return PageText(bubbles, if (withCrops) bubbles.map { cropForAi(bitmap, it.box) } else null)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun drawPage(page: Buffer, bubbles: List<Bubble>, rtl: Boolean): Buffer? {
         val options = BitmapFactory.Options().apply { inMutable = true }
         val bitmap = BitmapFactory.decodeStream(page.peek().inputStream(), null, options) ?: return null
-
-        val bubbles = BubbleGrouper.group(recognize(bitmap, source.script))
-        if (bubbles.isEmpty()) return null
-        val texts = bubbles.map { TextCleanup.sentenceCase(it.text) }
-        val inputs = texts.mapIndexed { i, text ->
-            BubbleInput(text, if (online?.wantsImages == true) cropForAi(bitmap, bubbles[i].box) else null)
-        }
-        val translations = online?.let { tryOnline(context, it, inputs, target) }
-            ?: texts.map { translateText(context, it, source.code, target.code) }
-        // Null means "leave the original": sound effects and other text drawn as art.
-        bubbles.zip(translations).forEach { (bubble, translation) -> bubble.translation = translation.orEmpty() }
-
-        draw(bitmap, bubbles, target.rtl)
-        return Buffer().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it.outputStream()) }
-            .also { bitmap.recycle() }
+        draw(bitmap, bubbles, rtl)
+        val jpeg = Buffer().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it.outputStream()) }
+        bitmap.recycle()
+        return TranslatedMark.mark(jpeg)
     }
 
     private suspend fun recognize(bitmap: Bitmap, script: OcrScript): List<OcrLine> {
@@ -313,12 +392,13 @@ object PageTranslator {
         translator: PageTextTranslator,
         inputs: List<BubbleInput>,
         target: TranslateTarget,
+        strict: Boolean,
     ): List<String?>? = try {
         // "auto" lets the engine notice when the picked source language is wrong.
         translator.translate(inputs, "auto", target.code)
     } catch (e: Exception) {
+        if (strict || e is CancellationException) throw e
         logcat(LogPriority.WARN, e) { "Online translation failed, using offline" }
-        usedFallback = true
         if (!warnedOnlineFailure) {
             warnedOnlineFailure = true
             withContext(Dispatchers.Main) { context.toast("Online translation failed, using offline: ${e.message}") }
