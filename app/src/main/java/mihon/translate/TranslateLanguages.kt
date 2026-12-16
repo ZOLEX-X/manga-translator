@@ -14,7 +14,7 @@ enum class TranslateSource(val code: String, val label: String, val script: OcrS
 
 enum class OcrScript { LATIN, JAPANESE, KOREAN, CHINESE, DEVANAGARI }
 
-enum class TranslateTarget(val code: String, val label: String, val rtl: Boolean) {
-    ARABIC("ar", "العربية", true),
-    ENGLISH("en", "English", false),
+enum class TranslateTarget(val code: String, val label: String, val englishName: String, val rtl: Boolean) {
+    ARABIC("ar", "العربية", "Arabic", true),
+    ENGLISH("en", "English", "English", false),
 }

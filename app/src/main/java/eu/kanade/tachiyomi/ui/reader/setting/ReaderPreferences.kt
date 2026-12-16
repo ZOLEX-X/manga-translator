@@ -8,6 +8,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShader
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShaders
+import mihon.translate.TranslateEngine
 import mihon.translate.TranslateSource
 import mihon.translate.TranslateTarget
 import tachiyomi.core.common.preference.Preference
@@ -34,6 +35,22 @@ class ReaderPreferences(
     val translateTarget: Preference<TranslateTarget> = preferenceStore.getEnum(
         "pref_reader_translate_target",
         TranslateTarget.ARABIC,
+    )
+
+    val translateEngine: Preference<TranslateEngine> = preferenceStore.getEnum(
+        "pref_reader_translate_engine",
+        TranslateEngine.GOOGLE,
+    )
+
+    // Private so the key stays out of backups.
+    val translateAiKey: Preference<String> = preferenceStore.getString(
+        Preference.privateKey("pref_reader_translate_ai_key"),
+        "",
+    )
+
+    val translateAiModel: Preference<String> = preferenceStore.getString(
+        "pref_reader_translate_ai_model",
+        "gemini-flash-latest",
     )
 
     val pageTransitions: Preference<Boolean> = preferenceStore.getBoolean("pref_enable_transitions_key", true)

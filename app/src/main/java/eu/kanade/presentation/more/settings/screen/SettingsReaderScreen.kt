@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
+import mihon.translate.TranslateEngine
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
@@ -66,6 +67,7 @@ data object SettingsReaderScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_load_ahead_only_over_wifi),
                 subtitle = stringResource(MR.strings.pref_load_ahead_only_over_wifi_summary),
             ),
+            getTranslationGroup(readerPreferences = readerPref),
             getDisplayGroup(readerPreferences = readerPref),
             getEInkGroup(readerPreferences = readerPref),
             getReadingGroup(readerPreferences = readerPref),
@@ -74,6 +76,29 @@ data object SettingsReaderScreen : SearchableSettings {
             getWebtoonGroup(readerPreferences = readerPref),
             getNavigationGroup(readerPreferences = readerPref),
             getActionsGroup(readerPreferences = readerPref),
+        )
+    }
+
+    @Composable
+    private fun getTranslationGroup(readerPreferences: ReaderPreferences): Preference.PreferenceGroup {
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.pref_category_translation),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.ListPreference(
+                    preference = readerPreferences.translateEngine,
+                    entries = TranslateEngine.entries.associateWith { it.label },
+                    title = stringResource(MR.strings.pref_translate_engine),
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = readerPreferences.translateAiKey,
+                    title = stringResource(MR.strings.pref_translate_ai_key),
+                    subtitle = stringResource(MR.strings.pref_translate_ai_key_summary),
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = readerPreferences.translateAiModel,
+                    title = stringResource(MR.strings.pref_translate_ai_model),
+                ),
+            ),
         )
     }
 

@@ -71,7 +71,9 @@ object PageTranslator {
         if (!prefs.translatePages.get() || ImageUtil.isAnimatedAndSupported(page)) return page
         return try {
             withContext(Dispatchers.Default) {
-                mutex.withLock { translate(context, page, prefs.translateSource.get(), prefs.translateTarget.get()) }
+                val target = prefs.translateTarget.get()
+                val online = onlineTranslator(context, prefs.translateEngine.get(), target)
+                mutex.withLock { translate(context, page, prefs.translateSource.get(), target, online) }
             } ?: page
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Page translation failed" }
@@ -86,13 +88,17 @@ object PageTranslator {
         page: Buffer,
         source: TranslateSource,
         target: TranslateTarget,
+        online: PageTextTranslator? = null,
     ): Buffer? {
         val options = BitmapFactory.Options().apply { inMutable = true }
         val bitmap = BitmapFactory.decodeStream(page.peek().inputStream(), null, options) ?: return null
 
         val bubbles = BubbleGrouper.group(recognize(bitmap, source.script))
         if (bubbles.isEmpty()) return null
-        bubbles.forEach { it.translation = translateText(context, it.text, source.code, target.code) }
+        val texts = bubbles.map { TextCleanup.sentenceCase(it.text) }
+        val translations = online?.let { tryOnline(context, it, texts, target) }
+            ?: texts.map { translateText(context, it, source.code, target.code) }
+        bubbles.zip(translations).forEach { (bubble, translation) -> bubble.translation = translation }
 
         draw(bitmap, bubbles, target.rtl)
         return Buffer().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it.outputStream()) }
@@ -159,6 +165,48 @@ object PageTranslator {
         }
         translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
         return translator.translate(text).await()
+    }
+
+    private fun onlineTranslator(
+        context: Context,
+        engine: TranslateEngine,
+        target: TranslateTarget,
+    ): PageTextTranslator? {
+        val graph = context.appGraph
+        val client = graph.networkHelper.client
+        return when (engine) {
+            TranslateEngine.OFFLINE -> null
+            TranslateEngine.GOOGLE -> GoogleWebTranslator(client)
+            TranslateEngine.AI -> {
+                val key = graph.readerPreferences.translateAiKey.get().trim()
+                if (key.isEmpty()) {
+                    null
+                } else {
+                    val model = graph.readerPreferences.translateAiModel.get().trim()
+                    GeminiTranslator(client, key, model, target.englishName)
+                }
+            }
+        }
+    }
+
+    private var warnedOnlineFailure = false
+
+    /** Null when the online engine fails, so the page falls back to offline translation. */
+    private suspend fun tryOnline(
+        context: Context,
+        translator: PageTextTranslator,
+        texts: List<String>,
+        target: TranslateTarget,
+    ): List<String>? = try {
+        // "auto" lets the engine notice when the picked source language is wrong.
+        translator.translate(texts, "auto", target.code)
+    } catch (e: Exception) {
+        logcat(LogPriority.WARN, e) { "Online translation failed, using offline" }
+        if (!warnedOnlineFailure) {
+            warnedOnlineFailure = true
+            withContext(Dispatchers.Main) { context.toast("Online translation failed, using offline: ${e.message}") }
+        }
+        null
     }
 
     private suspend fun isDownloaded(language: String): Boolean =

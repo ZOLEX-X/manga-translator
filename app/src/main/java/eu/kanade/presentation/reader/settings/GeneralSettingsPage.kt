@@ -2,21 +2,25 @@ package eu.kanade.presentation.reader.settings
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
+import mihon.translate.TranslateEngine
 import mihon.translate.TranslateSource
 import mihon.translate.TranslateTarget
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
+import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -52,6 +56,8 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
     val translatePages by viewModel.preferences.translatePages.collectAsState()
     val translateSource by viewModel.preferences.translateSource.collectAsState()
     val translateTarget by viewModel.preferences.translateTarget.collectAsState()
+    val translateEngine by viewModel.preferences.translateEngine.collectAsState()
+    val translateAiKey by viewModel.preferences.translateAiKey.collectAsState()
 
     CheckboxItem(
         label = stringResource(MR.strings.pref_translate_pages),
@@ -77,6 +83,24 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
                     label = { Text(target.label) },
                 )
             }
+        }
+
+        SettingsChipRow(MR.strings.pref_translate_engine) {
+            TranslateEngine.entries.forEach { engine ->
+                FilterChip(
+                    selected = translateEngine == engine,
+                    onClick = { viewModel.preferences.translateEngine.set(engine) },
+                    label = { Text(engine.label) },
+                )
+            }
+        }
+
+        if (translateEngine == TranslateEngine.AI && translateAiKey.isBlank()) {
+            Text(
+                text = stringResource(MR.strings.pref_translate_ai_key_missing),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
+            )
         }
     }
 
