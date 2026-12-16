@@ -18,6 +18,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.translate.PageTranslator
+import mihon.translate.SeriesInfo
 import okio.Buffer
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
@@ -145,7 +146,12 @@ class PagerPageHolder(
 
         try {
             val original = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
-            val buffer = PageTranslator.translateIfEnabled(context, original, page)
+            val buffer = PageTranslator.translateIfEnabled(
+                context,
+                original,
+                page,
+                SeriesInfo(viewer.activity.viewModel.manga?.id, viewer.activity.viewModel.source?.lang),
+            )
             // Splitting, merging and sampling the background decode the image, which is CPU work
             val (source, isAnimated, background) = withContext(Dispatchers.Default) {
                 val source = viewer.simplePaged.processPagedImage(item, buffer, viewer is L2RPagerViewer) {

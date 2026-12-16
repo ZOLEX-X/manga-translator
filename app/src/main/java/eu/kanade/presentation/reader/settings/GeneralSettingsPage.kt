@@ -57,7 +57,8 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
     val translateSource by viewModel.preferences.translateSource.collectAsState()
     val translateTarget by viewModel.preferences.translateTarget.collectAsState()
     val translateEngine by viewModel.preferences.translateEngine.collectAsState()
-    val translateAiKey by viewModel.preferences.translateAiKey.collectAsState()
+    val translateAiProvider by viewModel.preferences.translateAiProvider.collectAsState()
+    val translateAiKey by viewModel.preferences.translateAiKey(translateAiProvider).collectAsState()
 
     CheckboxItem(
         label = stringResource(MR.strings.pref_translate_pages),

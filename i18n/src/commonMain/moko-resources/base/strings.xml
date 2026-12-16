@@ -1115,7 +1115,13 @@
     <string name="pref_translate_engine">Translation engine</string>
     <string name="pref_translate_ai_key_missing">Add your AI key in Settings, Reader, Translation. Until then offline translation is used.</string>
     <string name="pref_category_translation">Translation</string>
-    <string name="pref_translate_ai_key">AI API key (Gemini)</string>
-    <string name="pref_translate_ai_key_summary">Get a free key at aistudio.google.com. Stays on this device and out of backups.</string>
+    <string name="pref_translate_ai_provider">AI provider</string>
+    <string name="pref_translate_ai_key">API key for this provider</string>
+    <string name="pref_translate_ai_key_summary">Free keys: aistudio.google.com (Gemini), openrouter.ai, console.groq.com. Stays on this device and out of backups.</string>
     <string name="pref_translate_ai_model">AI model</string>
+    <string name="pref_translate_ai_model_summary">Leave empty for the default: %s</string>
+    <string name="pref_translate_ai_url">Server address</string>
+    <string name="pref_translate_ai_url_summary">Leave empty for the default: %s. For Ollama or LM Studio, use your PC\'s address.</string>
+    <string name="pref_translate_glossary">My glossary</string>
+    <string name="pref_translate_glossary_summary">Your own names and words, one per line or separated by ;, like Yunseop = يونسوب. The AI also learns names for each series by itself.</string>
 </resources>

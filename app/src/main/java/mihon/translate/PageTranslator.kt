@@ -56,6 +56,9 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.max
 import kotlin.math.min
 
+/** The series a page belongs to: its id for the learned glossary, and its source's language. */
+data class SeriesInfo(val mangaId: Long?, val sourceLang: String?)
+
 /**
  * Translates the text in a reader page on the device: ML Kit OCR finds the text, ML Kit
  * translates it, and the translation is drawn over each bubble.
@@ -76,8 +79,13 @@ object PageTranslator {
 
     private const val PREFETCH_PAGES = 3
 
+    // Share of the ring around a bubble that must be one color for it to count as a flat bubble.
+    private const val MIN_FLAT_SHARE = 0.6f
+
+    private const val AI_CROP_MAX_SIDE = 512
+
     // Bump when translation or drawing changes, so old cached pages aren't reused.
-    private const val CACHE_VERSION = 1
+    private const val CACHE_VERSION = 2
 
     private var cache: TranslationCache? = null
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -93,18 +101,23 @@ object PageTranslator {
      * Returns [page] translated when the reader setting is on, otherwise [page] unchanged.
      * With [readerPage], the next pages of its chapter are translated ahead in the background.
      */
-    suspend fun translateIfEnabled(context: Context, page: Buffer, readerPage: ReaderPage? = null): Buffer {
+    suspend fun translateIfEnabled(
+        context: Context,
+        page: Buffer,
+        readerPage: ReaderPage? = null,
+        series: SeriesInfo? = null,
+    ): Buffer {
         val prefs = context.appGraph.readerPreferences
         if (!prefs.translatePages.get() || ImageUtil.isAnimatedAndSupported(page)) return page
         return try {
             withContext(Dispatchers.Default) {
                 visibleWaiting.incrementAndGet()
                 val translated = try {
-                    translateCached(context, page)
+                    translateCached(context, page, series)
                 } finally {
                     visibleWaiting.decrementAndGet()
                 }
-                readerPage?.let { prefetchAfter(context, it) }
+                readerPage?.let { prefetchAfter(context, it, series) }
                 translated
             }
         } catch (e: Exception) {
@@ -114,14 +127,25 @@ object PageTranslator {
         }
     }
 
-    private suspend fun translateCached(context: Context, page: Buffer, isPrefetch: Boolean = false): Buffer {
+    private suspend fun translateCached(
+        context: Context,
+        page: Buffer,
+        series: SeriesInfo?,
+        isPrefetch: Boolean = false,
+    ): Buffer {
         val prefs = context.appGraph.readerPreferences
-        val source = prefs.translateSource.get()
+        val source = prefs.translateSource.get().resolve(series?.sourceLang)
         val target = prefs.translateTarget.get()
-        val online = onlineTranslator(context, prefs.translateEngine.get(), target)
+        val online = onlineTranslator(context, prefs.translateEngine.get(), target, series)
         val engineKey = when (online) {
             null -> TranslateEngine.OFFLINE.name
-            is GeminiTranslator -> "${TranslateEngine.AI.name}:${prefs.translateAiModel.get().trim()}"
+            is AiTranslator -> {
+                val provider = prefs.translateAiProvider.get()
+                val model = prefs.translateAiModel.get().trim()
+                // A changed glossary should retranslate pages, not reuse the old wording.
+                val glossary = prefs.translateGlossary.get().hashCode()
+                "${TranslateEngine.AI.name}:${provider.name}:$model:$glossary"
+            }
             else -> TranslateEngine.GOOGLE.name
         }
         val cache = cache ?: TranslationCache(File(context.cacheDir, "translated_pages")).also { cache = it }
@@ -140,7 +164,7 @@ object PageTranslator {
         }
     }
 
-    private fun prefetchAfter(context: Context, current: ReaderPage) {
+    private fun prefetchAfter(context: Context, current: ReaderPage, series: SeriesInfo?) {
         val pages = runCatching { current.chapter.pages }.getOrNull() ?: return
         val upcoming = pages.drop(current.index + 1).take(PREFETCH_PAGES)
         prefetchJob?.cancel()
@@ -153,7 +177,7 @@ object PageTranslator {
                 try {
                     val bytes = withContext(Dispatchers.IO) { stream().use { Buffer().readFrom(it) } }
                     if (ImageUtil.isAnimatedAndSupported(bytes)) continue
-                    translateCached(context, bytes, isPrefetch = true)
+                    translateCached(context, bytes, series, isPrefetch = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -177,9 +201,13 @@ object PageTranslator {
         val bubbles = BubbleGrouper.group(recognize(bitmap, source.script))
         if (bubbles.isEmpty()) return null
         val texts = bubbles.map { TextCleanup.sentenceCase(it.text) }
-        val translations = online?.let { tryOnline(context, it, texts, target) }
+        val inputs = texts.mapIndexed { i, text ->
+            BubbleInput(text, if (online?.wantsImages == true) cropForAi(bitmap, bubbles[i].box) else null)
+        }
+        val translations = online?.let { tryOnline(context, it, inputs, target) }
             ?: texts.map { translateText(context, it, source.code, target.code) }
-        bubbles.zip(translations).forEach { (bubble, translation) -> bubble.translation = translation }
+        // Null means "leave the original": sound effects and other text drawn as art.
+        bubbles.zip(translations).forEach { (bubble, translation) -> bubble.translation = translation.orEmpty() }
 
         draw(bitmap, bubbles, target.rtl)
         return Buffer().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it.outputStream()) }
@@ -200,13 +228,8 @@ object PageTranslator {
         }
         val tiles = BubbleGrouper.tiles(bitmap.height, TILE_MAX, TILE_OVERLAP)
         val perTile = tiles.map { tile ->
-            val slice = if (tiles.size ==
-                1
-            ) {
-                bitmap
-            } else {
-                Bitmap.createBitmap(bitmap, 0, tile.top, bitmap.width, tile.height)
-            }
+            val whole = tiles.size == 1
+            val slice = if (whole) bitmap else Bitmap.createBitmap(bitmap, 0, tile.top, bitmap.width, tile.height)
             val text = recognizer.process(InputImage.fromBitmap(slice, 0)).await()
             if (slice !== bitmap) slice.recycle()
             text.textBlocks.flatMap { block -> block.lines }.mapNotNull { line ->
@@ -252,20 +275,32 @@ object PageTranslator {
         context: Context,
         engine: TranslateEngine,
         target: TranslateTarget,
+        series: SeriesInfo?,
     ): PageTextTranslator? {
         val graph = context.appGraph
+        val prefs = graph.readerPreferences
         val client = graph.networkHelper.client
         return when (engine) {
             TranslateEngine.OFFLINE -> null
             TranslateEngine.GOOGLE -> GoogleWebTranslator(client)
             TranslateEngine.AI -> {
-                val key = graph.readerPreferences.translateAiKey.get().trim()
-                if (key.isEmpty()) {
-                    null
-                } else {
-                    val model = graph.readerPreferences.translateAiModel.get().trim()
-                    GeminiTranslator(client, key, model, target.englishName)
-                }
+                val provider = prefs.translateAiProvider.get()
+                val key = prefs.translateAiKey(provider).get().trim()
+                // Models on the user's own computer usually need no key.
+                val needsKey = provider != AiProvider.LOCAL && provider != AiProvider.CUSTOM
+                if (key.isEmpty() && needsKey) return null
+                AiTranslator(
+                    client = client,
+                    provider = provider,
+                    apiKey = key,
+                    model = prefs.translateAiModel.get().trim(),
+                    baseUrl = prefs.translateAiUrl.get().trim(),
+                    targetName = target.englishName,
+                    memory = series?.mangaId?.let {
+                        SeriesMemory.forSeries(File(context.filesDir, "translate_memory"), it)
+                    },
+                    userGlossary = AiPrompt.parseUserGlossary(prefs.translateGlossary.get()),
+                )
             }
         }
     }
@@ -276,11 +311,11 @@ object PageTranslator {
     private suspend fun tryOnline(
         context: Context,
         translator: PageTextTranslator,
-        texts: List<String>,
+        inputs: List<BubbleInput>,
         target: TranslateTarget,
-    ): List<String>? = try {
+    ): List<String?>? = try {
         // "auto" lets the engine notice when the picked source language is wrong.
-        translator.translate(texts, "auto", target.code)
+        translator.translate(inputs, "auto", target.code)
     } catch (e: Exception) {
         logcat(LogPriority.WARN, e) { "Online translation failed, using offline" }
         usedFallback = true
@@ -291,6 +326,33 @@ object PageTranslator {
         null
     }
 
+    /** A small JPEG of the bubble and a margin around it, so a model that can see reads the text itself. */
+    private fun cropForAi(bitmap: Bitmap, box: Box): ByteArray {
+        val padded = box.inflate(max(box.width, box.height) * 0.1f + 8f)
+        val left = padded.left.toInt().coerceIn(0, bitmap.width - 1)
+        val top = padded.top.toInt().coerceIn(0, bitmap.height - 1)
+        val right = padded.right.toInt().coerceIn(left + 1, bitmap.width)
+        val bottom = padded.bottom.toInt().coerceIn(top + 1, bitmap.height)
+        val crop = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+        val scale = min(1f, AI_CROP_MAX_SIDE.toFloat() / max(crop.width, crop.height))
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                crop,
+                (crop.width * scale).toInt().coerceAtLeast(1),
+                (crop.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            crop
+        }
+        val bytes = java.io.ByteArrayOutputStream().also {
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)
+        }.toByteArray()
+        if (scaled !== crop) scaled.recycle()
+        if (crop !== bitmap) crop.recycle()
+        return bytes
+    }
+
     private suspend fun isDownloaded(language: String): Boolean =
         RemoteModelManager.getInstance().isModelDownloaded(TranslateRemoteModel.Builder(language).build()).await()
 
@@ -299,7 +361,10 @@ object PageTranslator {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         for (bubble in bubbles) {
             if (bubble.translation.isBlank()) continue
-            val background = sampleBackground(bitmap, bubble.box)
+            val (background, share) = sampleBackground(bitmap, bubble.box)
+            // Text over artwork rather than a flat bubble is a sound effect or a sign: covering
+            // it with a box hides the art, so it stays as drawn.
+            if (share < MIN_FLAT_SHARE) continue
             fill.color = background
             val cover = bubble.box.inflate(4f)
             canvas.drawRoundRect(RectF(cover.left, cover.top, cover.right, cover.bottom), 6f, 6f, fill)
@@ -352,7 +417,7 @@ object PageTranslator {
     }
 
     /** Most common color on the ring just outside the box, which is usually the bubble fill. */
-    private fun sampleBackground(bitmap: Bitmap, box: Box): Int {
+    private fun sampleBackground(bitmap: Bitmap, box: Box): Pair<Int, Float> {
         val ring = box.inflate(3f)
         val counts = HashMap<Int, Int>()
         fun add(x: Int, y: Int) {
@@ -371,9 +436,11 @@ object PageTranslator {
             add(ring.left.toInt(), y)
             add(ring.right.toInt(), y)
         }
-        val key = counts.maxByOrNull { it.value }?.key ?: return Color.WHITE
+        val top = counts.maxByOrNull { it.value } ?: return Color.WHITE to 1f
+        val key = top.key
+        val share = top.value.toFloat() / counts.values.sum()
         fun channel(v: Int) = (v shl 3) or (v shr 2)
-        return Color.rgb(channel(key shr 10 and 31), channel(key shr 5 and 31), channel(key and 31))
+        return Color.rgb(channel(key shr 10 and 31), channel(key shr 5 and 31), channel(key and 31)) to share
     }
 
     private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->

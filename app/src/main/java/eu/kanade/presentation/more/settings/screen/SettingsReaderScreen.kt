@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
+import mihon.translate.AiProvider
 import mihon.translate.TranslateEngine
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -81,6 +82,10 @@ data object SettingsReaderScreen : SearchableSettings {
 
     @Composable
     private fun getTranslationGroup(readerPreferences: ReaderPreferences): Preference.PreferenceGroup {
+        val engine by readerPreferences.translateEngine.collectAsState()
+        val provider by readerPreferences.translateAiProvider.collectAsState()
+        val aiKey = remember(provider) { readerPreferences.translateAiKey(provider) }
+        val usesAi = engine == TranslateEngine.AI
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_translation),
             preferenceItems = listOf(
@@ -89,14 +94,35 @@ data object SettingsReaderScreen : SearchableSettings {
                     entries = TranslateEngine.entries.associateWith { it.label },
                     title = stringResource(MR.strings.pref_translate_engine),
                 ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = readerPreferences.translateAiProvider,
+                    entries = AiProvider.entries.associateWith { it.label },
+                    title = stringResource(MR.strings.pref_translate_ai_provider),
+                    visible = usesAi,
+                ),
                 Preference.PreferenceItem.EditTextPreference(
-                    preference = readerPreferences.translateAiKey,
+                    preference = aiKey,
                     title = stringResource(MR.strings.pref_translate_ai_key),
                     subtitle = stringResource(MR.strings.pref_translate_ai_key_summary),
+                    visible = usesAi,
                 ),
                 Preference.PreferenceItem.EditTextPreference(
                     preference = readerPreferences.translateAiModel,
                     title = stringResource(MR.strings.pref_translate_ai_model),
+                    subtitle = stringResource(MR.strings.pref_translate_ai_model_summary, provider.defaultModel),
+                    visible = usesAi,
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = readerPreferences.translateAiUrl,
+                    title = stringResource(MR.strings.pref_translate_ai_url),
+                    subtitle = stringResource(MR.strings.pref_translate_ai_url_summary, provider.baseUrl),
+                    visible = usesAi,
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = readerPreferences.translateGlossary,
+                    title = stringResource(MR.strings.pref_translate_glossary),
+                    subtitle = stringResource(MR.strings.pref_translate_glossary_summary),
+                    visible = usesAi,
                 ),
             ),
         )

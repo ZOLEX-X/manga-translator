@@ -24,6 +24,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.translate.PageTranslator
+import mihon.translate.SeriesInfo
 import okio.Buffer
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
@@ -185,7 +186,12 @@ class WebtoonPageHolder(
 
         try {
             val original = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
-            val buffer = PageTranslator.translateIfEnabled(context, original, page)
+            val buffer = PageTranslator.translateIfEnabled(
+                context,
+                original,
+                page,
+                SeriesInfo(viewer.activity.viewModel.manga?.id, viewer.activity.viewModel.source?.lang),
+            )
             // Splitting and merging decode the image, which is CPU work
             val (source, isAnimated) = withContext(Dispatchers.Default) {
                 val source = viewer.simpleLongStrip.page.processStripImage(buffer)

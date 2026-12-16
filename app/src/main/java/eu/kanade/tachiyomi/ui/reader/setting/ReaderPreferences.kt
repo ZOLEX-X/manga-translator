@@ -8,6 +8,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShader
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShaders
+import mihon.translate.AiProvider
 import mihon.translate.TranslateEngine
 import mihon.translate.TranslateSource
 import mihon.translate.TranslateTarget
@@ -20,7 +21,7 @@ import tachiyomi.i18n.MR
 @Inject
 @SingleIn(AppScope::class)
 class ReaderPreferences(
-    preferenceStore: PreferenceStore,
+    private val preferenceStore: PreferenceStore,
 ) {
 
     // region General
@@ -29,7 +30,7 @@ class ReaderPreferences(
 
     val translateSource: Preference<TranslateSource> = preferenceStore.getEnum(
         "pref_reader_translate_source",
-        TranslateSource.JAPANESE,
+        TranslateSource.AUTO,
     )
 
     val translateTarget: Preference<TranslateTarget> = preferenceStore.getEnum(
@@ -42,16 +43,29 @@ class ReaderPreferences(
         TranslateEngine.GOOGLE,
     )
 
-    // Private so the key stays out of backups.
-    val translateAiKey: Preference<String> = preferenceStore.getString(
-        Preference.privateKey("pref_reader_translate_ai_key"),
-        "",
+    val translateAiProvider: Preference<AiProvider> = preferenceStore.getEnum(
+        "pref_reader_translate_ai_provider",
+        AiProvider.GEMINI,
     )
 
-    val translateAiModel: Preference<String> = preferenceStore.getString(
-        "pref_reader_translate_ai_model",
-        "gemini-flash-latest",
-    )
+    /** One key per provider, private so keys stay out of backups. */
+    fun translateAiKey(provider: AiProvider): Preference<String> {
+        // Gemini keeps the key name from before there was a choice of providers.
+        val name = when (provider) {
+            AiProvider.GEMINI -> "pref_reader_translate_ai_key"
+            else -> "pref_reader_translate_ai_key_${provider.name}"
+        }
+        return preferenceStore.getString(Preference.privateKey(name), "")
+    }
+
+    /** Blank means the provider's default model. */
+    val translateAiModel: Preference<String> = preferenceStore.getString("pref_reader_translate_ai_model_v2", "")
+
+    /** Blank means the provider's own address. */
+    val translateAiUrl: Preference<String> = preferenceStore.getString("pref_reader_translate_ai_url", "")
+
+    /** The user's own "name = translation" lines, used by AI translation for every series. */
+    val translateGlossary: Preference<String> = preferenceStore.getString("pref_reader_translate_glossary", "")
 
     val pageTransitions: Preference<Boolean> = preferenceStore.getBoolean("pref_enable_transitions_key", true)
 

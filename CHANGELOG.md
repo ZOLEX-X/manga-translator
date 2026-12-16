@@ -13,6 +13,9 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 ## Tarjim
 
 - Translate manga and manhwa pages into Arabic or English while you read, on your phone (turn it on in the reader settings)
+- Pick from many AI translators (Gemini, ChatGPT, Claude, DeepSeek, OpenRouter, Groq, Mistral or a model on your own computer), which look at each bubble to fix misread text
+- The AI remembers names and recent lines for each series, and you can add your own glossary
+- Sound effects drawn over the artwork are left as they are, and the source language follows the extension's language
 
 ## [Unreleased]
 ### Added
