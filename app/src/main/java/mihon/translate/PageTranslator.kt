@@ -15,9 +15,11 @@ import android.text.TextPaint
 import androidx.core.graphics.ColorUtils
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -29,6 +31,7 @@ import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -68,22 +71,28 @@ object PageTranslator {
         if (!prefs.translatePages.get() || ImageUtil.isAnimatedAndSupported(page)) return page
         return try {
             withContext(Dispatchers.Default) {
-                mutex.withLock { translate(page, prefs.translateSource.get(), prefs.translateTarget.get()) }
+                mutex.withLock { translate(context, page, prefs.translateSource.get(), prefs.translateTarget.get()) }
             } ?: page
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Page translation failed" }
+            withContext(Dispatchers.Main) { context.toast("Translation failed: ${e.message}") }
             page
         }
     }
 
     /** Null when the page has no text. */
-    private suspend fun translate(page: Buffer, source: TranslateSource, target: TranslateTarget): Buffer? {
+    private suspend fun translate(
+        context: Context,
+        page: Buffer,
+        source: TranslateSource,
+        target: TranslateTarget,
+    ): Buffer? {
         val options = BitmapFactory.Options().apply { inMutable = true }
         val bitmap = BitmapFactory.decodeStream(page.peek().inputStream(), null, options) ?: return null
 
         val bubbles = BubbleGrouper.group(recognize(bitmap, source.script))
         if (bubbles.isEmpty()) return null
-        bubbles.forEach { it.translation = translateText(it.text, source.code, target.code) }
+        bubbles.forEach { it.translation = translateText(context, it.text, source.code, target.code) }
 
         draw(bitmap, bubbles, target.rtl)
         return Buffer().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it.outputStream()) }
@@ -129,7 +138,7 @@ object PageTranslator {
         return BubbleGrouper.dedupe(perTile, tiles, TILE_OVERLAP)
     }
 
-    private suspend fun translateText(text: String, from: String, to: String): String {
+    private suspend fun translateText(context: Context, text: String, from: String, to: String): String {
         // OCR text can be in another language than picked, such as English sound effects on a Korean page.
         val detected = languageId.identifyLanguage(text).await()
         val sourceCode = TranslateLanguage.fromLanguageTag(detected) ?: TranslateLanguage.fromLanguageTag(from)
@@ -143,9 +152,17 @@ object PageTranslator {
             )
         }
         // About 30 MB per language, once; after that translation works offline.
+        if (!isDownloaded(sourceCode) || !isDownloaded(targetCode)) {
+            withContext(Dispatchers.Main) {
+                context.toast("Downloading translation model, the first page may take a minute")
+            }
+        }
         translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
         return translator.translate(text).await()
     }
+
+    private suspend fun isDownloaded(language: String): Boolean =
+        RemoteModelManager.getInstance().isModelDownloaded(TranslateRemoteModel.Builder(language).build()).await()
 
     private fun draw(bitmap: Bitmap, bubbles: List<Bubble>, rtl: Boolean) {
         val canvas = Canvas(bitmap)
