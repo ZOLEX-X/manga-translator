@@ -1,5 +1,9 @@
 package io.github.zolexx.rawi.ui.screens
 
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.combinedClickable
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -140,6 +144,7 @@ private fun SourcesTab(openExtensions: () -> Unit) {
     val pinPref by Rawi.settings.pinnedSources.state.collectAsState()
     val pinned = pinnedSourceIds(pinPref)
     var query by rememberSaveable { mutableStateOf("") }
+    var removing by remember { mutableStateOf<InstalledExtension?>(null) }
     val all = installed.filter { it.error == null }.flatMap { ext -> ext.sources.map { ext to it } }
     // Picked languages first, so turning one off is easy.
     val languages = all.map { it.second.lang }.filter { it !in MULTI }.distinct()
@@ -182,7 +187,7 @@ private fun SourcesTab(openExtensions: () -> Unit) {
                                 Icon(PinIcon, "Unpin", tint = MaterialTheme.colorScheme.primary)
                             }
                         },
-                        modifier = Modifier.clickable { nav.push(Screen.Source(source.id)) },
+                        modifier = Modifier.combinedClickable(onLongClick = { removing = ext }) { nav.push(Screen.Source(source.id)) },
                     )
                 }
             }
@@ -203,7 +208,7 @@ private fun SourcesTab(openExtensions: () -> Unit) {
                             Icon(PinOutlineIcon, "Pin", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
-                    modifier = Modifier.clickable { nav.push(Screen.Source(source.id)) },
+                    modifier = Modifier.combinedClickable(onLongClick = { removing = ext }) { nav.push(Screen.Source(source.id)) },
                 )
             }
         }
@@ -216,7 +221,50 @@ private fun SourcesTab(openExtensions: () -> Unit) {
                 )
             }
         }
+        if (all.isNotEmpty()) {
+            item {
+                Text(
+                    "Long-press a source to uninstall it.",
+                    Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
+    removing?.let { UninstallDialog(it) { removing = null } }
+}
+
+/** Asks before removing [ext]; one installed as its own app goes through Android's uninstall screen. */
+@Composable
+private fun UninstallDialog(ext: InstalledExtension, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Uninstall ${ext.name}?") },
+        text = {
+            Text(
+                if (ext.isPrivate) {
+                    "Its sources leave Browse. Series from it stay in your library and open again if you reinstall it."
+                } else {
+                    "It was installed as its own app, so Android will ask you to confirm."
+                },
+            )
+        },
+        confirmButton = {
+            TextButton({
+                onDismiss()
+                Rawi.scope.launch(Dispatchers.Main) {
+                    try {
+                        Rawi.extensions.uninstall(ext)
+                    } catch (e: Exception) {
+                        Toast.makeText(context, e.message ?: "Couldn't uninstall", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }) { Text("Uninstall") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -244,6 +292,7 @@ private fun ExtensionsTab() {
     val busy = remember { mutableStateMapOf<String, Boolean>() }
     var error by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<InstalledExtension?>(null) }
 
     val installedByPkg = installed.associateBy { it.pkg }
     val available = repos.flatMap { it.extensions }
@@ -325,7 +374,7 @@ private fun ExtensionsTab() {
                 val update = repos.flatMap { it.extensions }.firstOrNull { it.pkg == ext.pkg && it.versionCode > ext.versionCode }
                 InstalledRow(ext, update, busy[ext.pkg] == true,
                     onUpdate = { update?.let { u -> run(ext.pkg) { Rawi.extensions.install(u) } } },
-                    onUninstall = { run(ext.pkg) { Rawi.extensions.uninstall(ext) } },
+                    onUninstall = { removing = ext },
                     onTrust = { run(ext.pkg) { Rawi.extensions.trust(ext) } },
                 )
             }
@@ -360,6 +409,7 @@ private fun ExtensionsTab() {
     }
 
     if (addingRepo) AddRepoDialog(onDismiss = { addingRepo = false })
+    removing?.let { UninstallDialog(it) { removing = null } }
     error?.let { msg ->
         AlertDialog(
             onDismissRequest = { error = null },
@@ -405,11 +455,13 @@ private fun InstalledRow(
         },
         leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
         trailingContent = {
-            when {
-                busy -> CircularProgressIndicator(Modifier.size(24.dp))
-                !ext.trusted -> TextButton(onTrust) { Text("Trust") }
-                update != null -> TextButton(onUpdate) { Text("Update") }
-                ext.isPrivate -> IconButton(onUninstall) { Icon(Icons.Default.Delete, "Uninstall") }
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!ext.trusted) TextButton(onTrust) { Text("Trust") } else if (update != null) TextButton(onUpdate) { Text("Update") }
+                    IconButton(onUninstall) { Icon(Icons.Default.Delete, "Uninstall ${ext.name}") }
+                }
             }
         },
     )

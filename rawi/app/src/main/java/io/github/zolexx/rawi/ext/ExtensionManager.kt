@@ -1,11 +1,16 @@
 package io.github.zolexx.rawi.ext
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import dalvik.system.DelegateLastClassLoader
 import eu.kanade.tachiyomi.network.GET
@@ -13,6 +18,8 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import io.github.zolexx.rawi.Rawi
+import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -23,8 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.security.MessageDigest
 
 class InstalledExtension(
     val pkg: String,
@@ -75,6 +80,19 @@ class ExtensionManager(private val context: Context) {
     fun repoUrls(): List<String> = Rawi.settings.repos.get().lines().map(String::trim).filter(String::isNotEmpty)
 
     fun start() {
+        // Extensions installed or removed as apps (e.g. through Android's uninstall screen) show up at once.
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                Rawi.scope.launch { reload() }
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         Rawi.scope.launch {
             reload()
             refreshRepos()
@@ -150,10 +168,17 @@ class ExtensionManager(private val context: Context) {
         }
     }
 
+    /** Removes [ext]. One installed as its own app opens Android's uninstall screen instead. */
     suspend fun uninstall(ext: InstalledExtension) {
-        if (!ext.isPrivate) return
+        if (!ext.isPrivate) {
+            context.startActivity(
+                Intent(Intent.ACTION_DELETE, Uri.parse("package:${ext.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        }
         withContext(Dispatchers.IO) {
-            File(dir, "${ext.pkg}.ext").delete()
+            val file = File(dir, "${ext.pkg}.ext")
+            check(file.delete() || !file.exists()) { "Couldn't delete ${ext.name}" }
         }
         reload()
     }
