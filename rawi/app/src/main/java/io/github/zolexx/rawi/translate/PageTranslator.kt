@@ -332,7 +332,7 @@ object PageTranslator {
             paint.textSize = size
             return StaticLayout.Builder.obtain(text, 0, text.length, TextPaint(paint), max(1, width))
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setTextDirection(if (rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
+                .setTextDirection(if (rtl) TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR)
                 .setLineSpacing(0f, 1.1f)
                 .build()
         }

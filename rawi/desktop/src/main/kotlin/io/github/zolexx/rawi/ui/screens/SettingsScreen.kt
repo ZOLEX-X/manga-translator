@@ -1,5 +1,15 @@
 package io.github.zolexx.rawi.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import io.github.zolexx.rawi.translate.AiProvider
+import io.github.zolexx.rawi.translate.BubbleFont
+import io.github.zolexx.rawi.translate.TranslateEngine
+import io.github.zolexx.rawi.translate.TranslateSource
+import io.github.zolexx.rawi.translate.TranslateTarget
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,7 +70,16 @@ import io.github.zolexx.rawi.ui.theme.scheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-const val DESKTOP_VERSION = "0.1"
+const val DESKTOP_VERSION = "0.2"
+
+/** No offline translator on the desktop. */
+private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
+
+private val TranslateEngine.desktopNote: String
+    get() = when (this) {
+        TranslateEngine.AI -> "Best quality: reads each bubble's picture too, learns names. Needs your key."
+        else -> "Fast. No key needed."
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +88,8 @@ fun SettingsScreen() {
     val palette by s.palette.state.collectAsState()
     val mode by s.themeMode.state.collectAsState()
     val pureBlack by s.pureBlack.state.collectAsState()
+    val engine by s.translateEngine.state.collectAsState()
+    val provider by s.aiProvider.state.collectAsState()
     val dark = isDark()
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
         LazyColumn(Modifier.widthIn(max = 900.dp), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp)) {
@@ -100,7 +121,55 @@ fun SettingsScreen() {
                 )
             }
 
+            item { Header("Translation") }
+            item {
+                val on by s.translateOn.state.collectAsState()
+                SwitchRow("Translate pages", "Translate each chapter as you read. Also in the reader's top bar, or press T.", on) {
+                    s.translateOn.set(it)
+                }
+            }
+            item { ChoiceRow("Translate into", s.translateTarget, TranslateTarget.entries) { it.label } }
+            item { ChoiceRow("Comic language", s.translateSource, TranslateSource.entries) { it.label } }
+            item { ChoiceRow("Translator", s.translateEngine, DESKTOP_ENGINES, { it.desktopNote }) { it.label } }
+            item { ChoiceRow("Bubble font", s.bubbleFont, BubbleFont.entries) { it.label } }
+            if (engine == TranslateEngine.AI) {
+                item { ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label } }
+                item { TextRow("API key for ${provider.label}", s.aiKey(provider), hint = "Kept only on this PC", secret = true) }
+                item { TextRow("Model", s.aiModel, hint = "Empty uses ${provider.defaultModel.ifBlank { "the service default" }}") }
+                if (provider == AiProvider.LOCAL || provider == AiProvider.CUSTOM) {
+                    item {
+                        TextRow(
+                            "Server address", s.aiUrl,
+                            hint = if (provider == AiProvider.LOCAL) "Empty uses http://localhost:11434/v1 (Ollama on this PC)" else "https://…/v1",
+                        )
+                    }
+                }
+                item {
+                    TextRow(
+                        "Glossary", s.glossary,
+                        hint = "One per line: Name = translation. The AI also learns names per series.",
+                        singleLine = false,
+                    )
+                }
+            }
+            item {
+                Text(
+                    "Rawi finds the text on each page on this PC with Tesseract, then the translator you pick translates it.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             item { Header("Downloads") }
+            item {
+                val translateDownloads by s.translateDownloads.state.collectAsState()
+                SwitchRow(
+                    "Save downloads translated",
+                    "Uses the translation settings above. Downloaded chapters then read offline with no waiting.",
+                    translateDownloads,
+                ) { s.translateDownloads.set(it) }
+            }
             item { DownloadsRows() }
 
             item { Header("About") }
@@ -108,7 +177,7 @@ fun SettingsScreen() {
                 ListItem(
                     headlineContent = { Text("Rawi for Windows $DESKTOP_VERSION") },
                     supportingContent = {
-                        Text("Open source manga, manhwa and manhua reader. Works with Tachiyomi and Mihon extensions. Page translation comes in the next version.")
+                        Text("Open source manga, manhwa and manhua reader with translation. Works with Tachiyomi and Mihon extensions.")
                     },
                 )
             }
@@ -200,7 +269,13 @@ internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onCha
 }
 
 @Composable
-internal fun <T> ChoiceRow(title: String, pref: Pref<T>, options: List<T>, label: (T) -> String) {
+internal fun <T> ChoiceRow(
+    title: String,
+    pref: Pref<T>,
+    options: List<T>,
+    note: ((T) -> String)? = null,
+    label: (T) -> String,
+) {
     val value by pref.state.collectAsState()
     var open by remember { mutableStateOf(false) }
     ListItem(headlineContent = { Text(title) }, supportingContent = { Text(label(value)) }, modifier = Modifier.clickable { open = true })
@@ -209,25 +284,44 @@ internal fun <T> ChoiceRow(title: String, pref: Pref<T>, options: List<T>, label
             onDismissRequest = { open = false },
             title = { Text(title) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     options.forEach { option ->
+                        fun pick() {
+                            pref.set(option)
+                            open = false
+                        }
                         Row(
-                            Modifier.fillMaxWidth().clickable {
-                                pref.set(option)
-                                open = false
-                            }.padding(vertical = 4.dp),
+                            Modifier.fillMaxWidth().clickable(onClick = ::pick).padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(option == value, {
-                                pref.set(option)
-                                open = false
-                            })
-                            Text(label(option))
+                            RadioButton(option == value, ::pick)
+                            Column {
+                                Text(label(option))
+                                note?.let {
+                                    Text(it(option), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
             },
             confirmButton = { TextButton({ open = false }) { Text("Close") } },
+        )
+    }
+}
+
+@Composable
+internal fun TextRow(title: String, pref: Pref<String>, hint: String, secret: Boolean = false, singleLine: Boolean = true) {
+    val value by pref.state.collectAsState()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        OutlinedTextField(
+            value, { pref.set(it) },
+            Modifier.fillMaxWidth(),
+            label = { Text(title) },
+            supportingText = { Text(hint) },
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 3,
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         )
     }
 }

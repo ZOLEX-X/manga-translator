@@ -16,6 +16,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.mutableStateMapOf
+import io.github.zolexx.rawi.translate.ChapterTranslator
+import io.github.zolexx.rawi.translate.Corrections
+import io.github.zolexx.rawi.translate.PageLine
+import io.github.zolexx.rawi.translate.TranslateConfig
+import io.github.zolexx.rawi.translate.TranslateIcon
+import io.github.zolexx.rawi.ui.formatEta
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -116,6 +137,28 @@ fun ReaderScreen(screen: Screen.Reader) {
     val mode by Rawi.settings.readingMode.state.collectAsState()
     val turns = remember { MutableSharedFlow<Int>(extraBufferCapacity = 4) }
     val focus = remember { FocusRequester() }
+    var fixing by remember { mutableStateOf<Int?>(null) }
+
+    // Every translation setting is part of the key, so changing one restarts translation.
+    val translateOn by Rawi.settings.translateOn.state.collectAsState()
+    val engine by Rawi.settings.translateEngine.state.collectAsState()
+    val target by Rawi.settings.translateTarget.state.collectAsState()
+    val sourceLang by Rawi.settings.translateSource.state.collectAsState()
+    val provider by Rawi.settings.aiProvider.state.collectAsState()
+    val font by Rawi.settings.bubbleFont.state.collectAsState()
+    val savedTranslated = remember(chapterIndex) { Rawi.downloads.info(screen.ref, chapter.url)?.translatedTo != null }
+    val translator = remember(loader, translateOn, engine, target, sourceLang, provider, font) {
+        // A chapter saved translated is already done.
+        if (!translateOn || savedTranslated) null else ChapterTranslator(
+            Rawi.app, scope, loader, TranslateConfig.current(screen.ref.seriesId, source.lang),
+        )
+    }
+    DisposableEffect(translator) {
+        translator?.focus = current
+        translator?.start()
+        onDispose { translator?.stop() }
+    }
+    LaunchedEffect(translator, current) { translator?.focus = current }
     val toggleFullScreen = LocalToggleFullScreen.current
     // Chapters are listed newest first: the next chapter is the one before in the list.
     val hasNext = chapterIndex > 0
@@ -160,7 +203,8 @@ fun ReaderScreen(screen: Screen.Reader) {
             Rawi.scope.launch(Dispatchers.IO) { Rawi.library.addReadingTime(ms) }
         }
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Buttons and the fix sheet take keyboard focus; give it back so the reader keys keep working.
+    LaunchedEffect(menu, fixing, translator) { if (fixing == null) focus.requestFocus() }
 
     fun openChapter(index: Int) {
         chapterIndex = index
@@ -186,6 +230,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                     step != 0 -> turns.tryEmit(step)
                     e.key == Key.F11 || e.key == Key.F -> toggleFullScreen()
                     e.key == Key.M -> menu = !menu
+                    e.key == Key.T -> Rawi.settings.translateOn.set(!translateOn)
                     else -> return@onPreviewKeyEvent false
                 }
                 true
@@ -202,7 +247,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             pages == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             pages == 0 -> Message("This chapter has no pages", action = "Back" to { nav.pop() })
             mode == ReadingMode.WEBTOON -> WebtoonReader(
-                loader, pages, current, turns,
+                loader, translator, pages, current, turns,
                 hasNext = hasNext,
                 onPage = { current = it },
                 onEnd = { finished = true },
@@ -210,7 +255,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                 onTap = { menu = !menu },
             )
             else -> PagedReader(
-                loader, pages, current, turns,
+                loader, translator, pages, current, turns,
                 rtl = mode == ReadingMode.PAGED_RTL,
                 onPage = { current = it },
                 onPastEnd = {
@@ -231,6 +276,10 @@ fun ReaderScreen(screen: Screen.Reader) {
                 },
                 navigationIcon = { IconButton({ nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    FilledIconToggleButton(checked = translateOn, onCheckedChange = { Rawi.settings.translateOn.set(it) }) {
+                        Icon(TranslateIcon, if (translateOn) "Stop translating (T)" else "Translate (T)")
+                    }
+                    if (translator != null) TextButton({ fixing = current }) { Text("Fix text") }
                     IconButton({ openChapter(chapterIndex + 1) }, enabled = hasPrevious) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous chapter")
                     }
@@ -242,6 +291,14 @@ fun ReaderScreen(screen: Screen.Reader) {
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f)),
             )
+        }
+        translator?.let {
+            TranslationBar(it, Modifier.align(Alignment.BottomCenter).padding(bottom = if (menu) 88.dp else 16.dp))
+        }
+        fixing?.let { index ->
+            translator?.let { t ->
+                FixTranslationSheet(index, t, screen.ref.seriesId, target.code) { fixing = null }
+            } ?: run { fixing = null }
         }
         if (pages != null && pages > 0) {
             AnimatedVisibility(menu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
@@ -283,6 +340,7 @@ private fun ModeMenu() {
 @Composable
 private fun WebtoonReader(
     loader: ChapterLoader,
+    translator: ChapterTranslator?,
     count: Int,
     start: Int,
     turns: MutableSharedFlow<Int>,
@@ -305,7 +363,7 @@ private fun WebtoonReader(
     LaunchedEffect(start) { if (kotlin.math.abs(start - list.firstVisibleItemIndex) > 1) list.scrollToItem(start) }
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } }, contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.fillMaxHeight().width(maxWidth * width.fraction), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(count) { index -> WebtoonPage(loader, index) }
+            items(count) { index -> WebtoonPage(loader, translator, index) }
             item {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("End of chapter", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -317,8 +375,8 @@ private fun WebtoonReader(
 }
 
 @Composable
-private fun WebtoonPage(loader: ChapterLoader, index: Int) {
-    val state = rememberPage(loader, index)
+private fun WebtoonPage(loader: ChapterLoader, translator: ChapterTranslator?, index: Int) {
+    val state = rememberPage(loader, translator, index)
     val slices = state.slices
     when {
         slices != null -> Column {
@@ -333,6 +391,7 @@ private fun WebtoonPage(loader: ChapterLoader, index: Int) {
 @Composable
 private fun PagedReader(
     loader: ChapterLoader,
+    translator: ChapterTranslator?,
     count: Int,
     current: Int,
     turns: MutableSharedFlow<Int>,
@@ -367,7 +426,7 @@ private fun PagedReader(
         },
         contentAlignment = Alignment.Center,
     ) {
-        val state = rememberPage(loader, page)
+        val state = rememberPage(loader, translator, page)
         val full = state.full
         if (full != null) {
             Image(full, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -385,12 +444,16 @@ private class PageState {
 }
 
 @Composable
-private fun rememberPage(loader: ChapterLoader, index: Int): PageState {
+private fun rememberPage(loader: ChapterLoader, translator: ChapterTranslator?, index: Int): PageState {
     val state = remember(loader, index) { PageState() }
-    LaunchedEffect(loader, index, state.retry) {
+    val ready by (translator?.ready ?: remember { MutableStateFlow(emptyMap<Int, String>()) }).collectAsState()
+    val key = ready[index]
+    // The shown image stays until the new one is decoded, so swapping in a translation doesn't flash.
+    LaunchedEffect(loader, index, state.retry, key, translator) {
         state.error = null
         try {
-            val bytes = loader.bytes(index)
+            val translated = if (key != null) translator?.image(index) else null
+            val bytes = translated ?: loader.bytes(index)
             withContext(Dispatchers.Default) {
                 val bitmap = Bitmap.makeFromImage(Image.makeFromEncoded(bytes))
                 bitmap.setImmutable()
@@ -424,6 +487,117 @@ private fun PagePlaceholder(state: PageState, modifier: Modifier) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Couldn't load this page: $error", color = Color.White)
                 TextButton({ state.retry++ }, interactionSource = remember { MutableInteractionSource() }) { Text("Retry") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranslationBar(translator: ChapterTranslator, modifier: Modifier) {
+    val status by translator.status.collectAsState()
+    var hidden by remember(translator) { mutableStateOf(false) }
+    LaunchedEffect(status.finished, status.failed) {
+        hidden = false
+        // A bar with failed pages stays up so its Retry button can be used.
+        if (status.finished && status.failed == 0) {
+            delay(4000)
+            hidden = true
+        }
+    }
+    if (hidden || (!status.running && !status.finished)) return
+    val percent = (status.fraction * 100).roundToInt()
+    val text = when {
+        status.total == 0 -> "Getting pages to translate…"
+        status.finished && status.failed == 0 -> "Chapter translated · 100%"
+        status.finished -> "Done · ${status.failed} page(s) couldn't be translated"
+        else -> buildString {
+            append("Translating ${status.done}/${status.total} · $percent%")
+            append(status.etaMs?.let { " · about ${formatEta(it)} left" } ?: " · estimating time…")
+        }
+    }
+    Surface(
+        modifier.widthIn(max = 420.dp).padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        tonalElevation = 3.dp,
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(TranslateIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+                if (status.finished && status.failed > 0) {
+                    TextButton({ translator.retryFailed() }) { Text("Retry") }
+                    TextButton({ hidden = true }) { Text("Hide") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { status.fraction },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            status.note?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FixTranslationSheet(index: Int, translator: ChapterTranslator, seriesId: Long, target: String, onDismiss: () -> Unit) {
+    var lines by remember(index) { mutableStateOf<List<PageLine>?>(null) }
+    var loaded by remember(index) { mutableStateOf(false) }
+    val edits = remember(index) { mutableStateMapOf<Int, String>() }
+    LaunchedEffect(index) {
+        lines = translator.lines(index)
+        loaded = true
+    }
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Fix page ${index + 1}", style = MaterialTheme.typography.titleLarge)
+            val list = lines
+            when {
+                !loaded -> CircularProgressIndicator(Modifier.padding(16.dp))
+                list.isNullOrEmpty() -> Text(
+                    "This page has no translated text yet. Wait for it to be translated, or it may have no text.",
+                    Modifier.padding(vertical = 12.dp),
+                )
+                else -> {
+                    Text(
+                        "Change any line, then save. The page is drawn again, and the same line gets your fix on every page of this series.",
+                        Modifier.padding(vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    list.forEachIndexed { i, line ->
+                        Text(line.original, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelMedium)
+                        OutlinedTextField(edits[i] ?: line.translation, { edits[i] = it }, Modifier.fillMaxWidth())
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        OutlinedButton({
+                            translator.retranslate(index)
+                            onDismiss()
+                        }) { Text("Translate again") }
+                        Button({
+                            val fixes = edits.filter { (i, text) -> text.isNotBlank() && text != list[i].translation }
+                                .map { (i, text) -> list[i].original to text.trim() }.toMap()
+                            Rawi.scope.launch(Dispatchers.IO) {
+                                Corrections.save(seriesId, target, fixes)
+                                translator.retranslate(index)
+                            }
+                            onDismiss()
+                        }) { Text("Save") }
+                    }
+                }
             }
         }
     }

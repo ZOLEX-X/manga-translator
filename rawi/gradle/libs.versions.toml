@@ -57,6 +57,9 @@ dex2jar = { module = "de.femtopedia.dex2jar:dex-translator", version = "2.4.39" 
 dexlib2 = { module = "com.android.tools.smali:smali-dexlib2", version = "3.0.10" }
 apksig = { module = "com.android.tools.build:apksig", version.ref = "agp" }
 rhino = { module = "org.mozilla:rhino", version = "1.9.3" }
+jna = { module = "net.java.dev.jna:jna", version = "5.19.1" }
+tess4j = { module = "net.sourceforge.tess4j:tess4j", version = "5.22.0" }
+lept4j = { module = "net.sourceforge.lept4j:lept4j", version = "1.25.0" }
 desktop-icons = { module = "org.jetbrains.compose.material:material-icons-core", version = "1.7.3" }
 
 [plugins]

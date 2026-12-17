@@ -1,6 +1,6 @@
 /*
  * Rawi.exe: starts Rawi with the Java runtime shipped next to it.
- * Layout: Rawi.exe, runtime\bin\javaw.exe, app\*.jar. Any arguments are passed on to Rawi.
+ * Layout: Rawi.exe, runtime\bin\javaw.exe, app\*.jar, ocr\ (Tesseract). Any arguments are passed on to Rawi.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -20,12 +20,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR args, int show) {
     _snwprintf(java, MAX_PATH + 32, L"%ls\\runtime\\bin\\javaw.exe", dir);
     java[MAX_PATH + 31] = 0;
 
-    size_t size = wcslen(dir) * 2 + wcslen(args) + 512;
+    size_t size = wcslen(dir) * 3 + wcslen(args) + 512;
     wchar_t *cmd = HeapAlloc(GetProcessHeap(), 0, size * sizeof(wchar_t));
     if (!cmd) return 1;
     _snwprintf(cmd, size,
-        L"\"%ls\" -Dfile.encoding=UTF-8 -Dsun.java2d.dpiaware=true -cp \"%ls\\app\\*\" " MAIN_CLASS L" %ls",
-        java, dir, args);
+        L"\"%ls\" -Dfile.encoding=UTF-8 -Dsun.java2d.dpiaware=true \"-Drawi.home=%ls\" -cp \"%ls\\app\\*\" " MAIN_CLASS L" %ls",
+        java, dir, dir, args);
     cmd[size - 1] = 0;
 
     STARTUPINFOW si = { sizeof(si) };

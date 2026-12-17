@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds Rawi for Windows (x64) as one zip: Rawi.exe, a trimmed Java runtime for Windows, and the app jars.
 # Runs on Linux. Needs: JDK 21 (jlink), mingw-w64 (x86_64-w64-mingw32-gcc and -windres), ImageMagick
-# (convert), zip, curl and Python 3 with the zstandard module.
+# (convert), zip, curl, Python 3 with the zstandard module, and Tesseract's language files (apt packages
+# tesseract-ocr-eng, -jpn, -jpn-vert, -kor, -chi-sim, -chi-sim-vert, -hin), which are copied in for text reading.
 # Usage: desktop/windows/package.sh [output.zip]   (default: desktop/build/Rawi-Windows-<version>.zip)
 set -euo pipefail
 
@@ -15,6 +16,8 @@ OUT=${1:-$BUILD/Rawi-Windows-$VERSION.zip}
 JDK_URL=https://conda.anaconda.org/conda-forge/win-64/openjdk-21.0.9-hda6743d_0.conda
 JDK_SHA256=45d3e8ecc2c8b32e4e2d0e544590c403835be233cf2f57f423157021c62c5f89
 CACHE=${RAWI_WIN_CACHE:-$HOME/.cache/rawi-windows}
+TESSDATA=${RAWI_TESSDATA:-/usr/share/tesseract-ocr/5/tessdata}
+OCR_LANGS="eng jpn jpn_vert kor chi_sim chi_sim_vert hin"
 MODULES=java.base,java.desktop,java.logging,java.net.http,java.sql,java.naming,java.management,java.xml,java.prefs,java.scripting,jdk.dynalink,jdk.crypto.ec,jdk.crypto.mscapi,jdk.unsupported,jdk.zipfs,jdk.charsets,jdk.localedata,jdk.accessibility
 
 mkdir -p "$CACHE"
@@ -37,11 +40,14 @@ PY
 fi
 
 echo "Building the app jars..."
-(cd "$ROOT" && ./gradlew --max-workers=2 -q :desktop:stageWindows)
+(cd "$ROOT" && ./gradlew --max-workers=2 -q :desktop:stageWindows :desktop:stageWindowsOcr)
 
 DIST="$BUILD/windows/Rawi"
 rm -rf "$DIST" && mkdir -p "$DIST"
 cp -r "$BUILD/windows/app" "$DIST/app"
+cp -r "$BUILD/windows/ocr" "$DIST/ocr"
+mkdir -p "$DIST/ocr/tessdata"
+for lang in $OCR_LANGS; do cp "$TESSDATA/$lang.traineddata" "$DIST/ocr/tessdata/"; done
 
 echo "Making the Java runtime..."
 jlink --module-path "$JDK/jmods" --add-modules "$MODULES" \
@@ -61,6 +67,8 @@ Rawi $VERSION for Windows (64-bit)
 
 Open Rawi.exe. Keep the folder together: Rawi.exe needs the runtime and app folders next to it.
 Your library and settings are saved in %APPDATA%\\Rawi.
+Text reading uses Tesseract (Apache-2.0) with Leptonica (BSD-2-Clause) and tessdata_fast (Apache-2.0),
+in the ocr folder.
 TXT
 
 rm -f "$OUT"

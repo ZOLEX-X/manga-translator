@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
-version = "0.1"
+version = "0.2"
 
 kotlin {
     compilerOptions {
@@ -47,9 +47,21 @@ val sharedAppFiles = setOf(
     "io/github/zolexx/rawi/ui/screens/MangaScreen.kt",
     "io/github/zolexx/rawi/ui/screens/SourceScreen.kt",
     "io/github/zolexx/rawi/ui/screens/TrackingDialog.kt",
+    "io/github/zolexx/rawi/translate/AiTranslator.kt",
+    "io/github/zolexx/rawi/translate/BubbleGrouper.kt",
+    "io/github/zolexx/rawi/translate/ChapterTranslator.kt",
+    "io/github/zolexx/rawi/translate/Corrections.kt",
+    "io/github/zolexx/rawi/translate/SeriesMemory.kt",
+    "io/github/zolexx/rawi/translate/TextCleanup.kt",
+    "io/github/zolexx/rawi/translate/TranslateEngines.kt",
+    "io/github/zolexx/rawi/translate/TranslateIcon.kt",
+    "io/github/zolexx/rawi/translate/TranslateLanguages.kt",
+    "io/github/zolexx/rawi/translate/TranslationCache.kt",
 )
 
 sourceSets.main {
+    // The bubble fonts, shared with the Android app's assets.
+    resources.srcDir("../app/src/main/assets")
     kotlin.srcDir("../extension-api/src/main/kotlin")
     kotlin.srcDir("../app/src/main/java")
     kotlin.exclude { el ->
@@ -87,6 +99,7 @@ dependencies {
     implementation(libs.xmlutil.core.jvm)
     implementation(libs.xmlutil.serialization)
     implementation(libs.rhino)
+    implementation(libs.jna)
 
     implementation(libs.dex2jar)
     implementation(libs.dexlib2)
@@ -144,4 +157,23 @@ val stageWindows by tasks.registering(Sync::class) {
     from(windowsLibs.filter { !it.name.startsWith("skiko-awt-runtime-all") })
     from(skikoWindows)
     into(layout.buildDirectory.dir("windows/app"))
+}
+
+// Tesseract for Windows: the x64 DLLs that tess4j and lept4j publish. The language files come from the
+// system's tessdata; see windows/package.sh.
+val windowsOcr: Configuration by configurations.creating { isTransitive = false }
+
+dependencies {
+    windowsOcr(libs.tess4j)
+    windowsOcr(libs.lept4j)
+}
+
+/** Puts the OCR DLLs in build/windows/ocr. */
+val stageWindowsOcr by tasks.registering(Sync::class) {
+    from({ windowsOcr.map { zipTree(it) } }) {
+        include("win32-x86-64/*.dll")
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("windows/ocr"))
 }

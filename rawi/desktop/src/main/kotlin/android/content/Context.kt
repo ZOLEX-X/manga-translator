@@ -12,6 +12,9 @@ abstract class Context {
     open val applicationContext: Context get() = this
     open val resources: Resources get() = Resources.getSystem()
 
+    /** No Android system services on a desktop; callers treat null as "not available". */
+    open fun <T> getSystemService(serviceClass: Class<T>): T? = null
+
     /** Only "open this link" is meaningful on a desktop: it opens the browser. */
     open fun startActivity(intent: Intent) {
         val uri = intent.data ?: return

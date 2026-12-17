@@ -8,6 +8,8 @@ import io.github.zolexx.rawi.data.DownloadProgress
 import io.github.zolexx.rawi.data.DownloadTask
 import io.github.zolexx.rawi.data.Downloads
 import io.github.zolexx.rawi.reader.ChapterLoader
+import io.github.zolexx.rawi.translate.ChapterTranslator
+import io.github.zolexx.rawi.translate.TranslateConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -49,7 +51,7 @@ private suspend fun runQueue() {
     downloads.progress.value = null
 }
 
-// shortcut: saves original pages only; translated downloads come with translation in Rawi for Windows step 2.
+/** Saves one chapter, translating its pages first when "Save downloads translated" is on. */
 private suspend fun download(task: DownloadTask): DownloadInfo = coroutineScope {
     val downloads = Rawi.downloads
     val source = Rawi.extensions.source(task.manga.sourceId) ?: error("the source for ${task.manga.title} isn't installed")
@@ -61,16 +63,36 @@ private suspend fun download(task: DownloadTask): DownloadInfo = coroutineScope 
     downloads.progress.value = DownloadProgress(task, "Getting pages…", 0f)
     val count = loader.pages().size
     check(count > 0) { "the chapter has no pages" }
+
+    val config = TranslateConfig.current(task.manga.seriesId, source.lang)
+    val translator = if (Rawi.settings.translateDownloads.get()) ChapterTranslator(Rawi.app, this, loader, config) else null
+    if (translator != null) {
+        val watch = launch {
+            translator.status.collect { s ->
+                downloads.progress.value = DownloadProgress(task, "Translating page ${s.done}/$count", s.fraction)
+            }
+        }
+        translator.translateAll()
+        watch.cancel()
+    }
+
     val dir = downloads.chapterDir(task.manga.key, task.chapterUrl)
     val part = File(dir.path + ".part").apply {
         deleteRecursively()
         mkdirs()
     }
     for (i in 0 until count) {
-        downloads.progress.value = DownloadProgress(task, "Saving page ${i + 1}/$count", i.toFloat() / count)
-        File(part, Downloads.pageName(i)).writeBytes(loader.bytes(i))
+        if (translator == null) downloads.progress.value = DownloadProgress(task, "Saving page ${i + 1}/$count", i.toFloat() / count)
+        File(part, Downloads.pageName(i)).writeBytes(translator?.image(i) ?: loader.bytes(i))
     }
-    val info = DownloadInfo(mangaKey = task.manga.key, chapterUrl = task.chapterUrl, chapterName = task.chapterName, pages = count)
+    val info = DownloadInfo(
+        mangaKey = task.manga.key,
+        chapterUrl = task.chapterUrl,
+        chapterName = task.chapterName,
+        pages = count,
+        translatedTo = if (translator != null) config.target.name else null,
+        untranslatedPages = translator?.status?.value?.failed ?: 0,
+    )
     File(part, Downloads.INFO).writeText(Rawi.json.encodeToString(DownloadInfo.serializer(), info))
     dir.deleteRecursively()
     check(part.renameTo(dir)) { "couldn't save the pages" }

@@ -1,6 +1,11 @@
 package io.github.zolexx.rawi.data
 
 import android.content.Context
+import io.github.zolexx.rawi.translate.AiProvider
+import io.github.zolexx.rawi.translate.BubbleFont
+import io.github.zolexx.rawi.translate.TranslateEngine
+import io.github.zolexx.rawi.translate.TranslateSource
+import io.github.zolexx.rawi.translate.TranslateTarget
 import io.github.zolexx.rawi.ui.theme.Palette
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +78,19 @@ class Settings(context: Context) {
     /** Pinned source ids, comma separated; pinned sources show first in Browse and in global search. */
     val pinnedSources = string("pinned_sources", "")
 
-    /** Save downloaded chapters translated. Translation comes in a later Windows version. */
+    val translateOn = bool("translate_on", true)
+    val translateSource = enum("translate_source", TranslateSource.AUTO)
+    val translateTarget = enum("translate_target", TranslateTarget.ARABIC)
+    val translateEngine = enum("translate_engine", TranslateEngine.GOOGLE)
+    val bubbleFont = enum("bubble_font", BubbleFont.AUTO)
+    val aiProvider = enum("ai_provider", AiProvider.GEMINI)
+    val aiModel = string("ai_model", "")
+    val aiUrl = string("ai_url", "")
+    val glossary = string("glossary", "")
+    private val keys = HashMap<AiProvider, Pref<String>>()
+    fun aiKey(provider: AiProvider): Pref<String> = keys.getOrPut(provider) { string("ai_key_${provider.name}", "") }
+
+    /** Save downloaded chapters translated, with the translation settings at download time. */
     val translateDownloads = bool("translate_downloads", false)
 
     val anilistClientId = string("anilist_client_id", ANILIST_CLIENT_ID)

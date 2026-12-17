@@ -20,6 +20,9 @@ import java.util.concurrent.ConcurrentHashMap
 const val DEFAULT_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
 
+/** The folder Rawi.exe is in, which holds the runtime, app and ocr folders; null when run from a build. */
+val rawiHome: String? get() = System.getProperty("rawi.home")
+
 /** Where Rawi keeps its files: %APPDATA%\Rawi on Windows, ~/.rawi elsewhere. */
 val dataDir: File by lazy {
     System.getProperty("rawi.data")?.let(::File)
