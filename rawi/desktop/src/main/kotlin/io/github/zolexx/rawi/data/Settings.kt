@@ -1,0 +1,90 @@
+package io.github.zolexx.rawi.data
+
+import android.content.Context
+import io.github.zolexx.rawi.ui.theme.Palette
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+// The desktop app's settings. Names match the Android app's Settings, so screens shared with it compile here.
+
+enum class ThemeMode(val label: String) { SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark") }
+
+enum class TextSize(val label: String, val scale: Float) {
+    NORMAL("Normal", 1f),
+    LARGE("Large", 1.15f),
+    HUGE("Extra large", 1.3f),
+}
+
+enum class ReadingMode(val label: String) {
+    WEBTOON("Vertical scroll (webtoon)"),
+    PAGED_LTR("Pages, left to right"),
+    PAGED_RTL("Pages, right to left (manga)"),
+}
+
+/** How wide webtoon pages are drawn, as a share of the window. */
+enum class PageWidth(val label: String, val fraction: Float) {
+    NARROW("Narrow", 0.45f),
+    MEDIUM("Medium", 0.6f),
+    WIDE("Wide", 0.8f),
+    FULL("Full window", 1f),
+}
+
+/** One saved setting, readable as a flow so the UI updates when it changes. */
+class Pref<T>(
+    private val read: () -> T,
+    private val write: (T) -> Unit,
+) {
+    private val flow = MutableStateFlow(read())
+    val state: StateFlow<T> get() = flow
+    fun get(): T = flow.value
+    fun set(value: T) {
+        write(value)
+        flow.value = value
+    }
+}
+
+const val ANILIST_CLIENT_ID = ""
+const val MAL_CLIENT_ID = ""
+
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("rawi", Context.MODE_PRIVATE)
+
+    private fun string(key: String, default: String) =
+        Pref({ prefs.getString(key, default) ?: default }, { prefs.edit().putString(key, it).apply() })
+
+    private fun bool(key: String, default: Boolean) =
+        Pref({ prefs.getBoolean(key, default) }, { prefs.edit().putBoolean(key, it).apply() })
+
+    private inline fun <reified E : Enum<E>> enum(key: String, default: E) = Pref(
+        { runCatching { enumValueOf<E>(prefs.getString(key, default.name)!!) }.getOrDefault(default) },
+        { prefs.edit().putString(key, it.name).apply() },
+    )
+
+    val palette = enum("palette", Palette.RAWI)
+    val themeMode = enum("theme_mode", ThemeMode.SYSTEM)
+    val pureBlack = bool("pure_black", false)
+    val textSize = enum("text_size", TextSize.NORMAL)
+
+    val readingMode = enum("reading_mode", ReadingMode.WEBTOON)
+    val pageWidth = enum("page_width", PageWidth.MEDIUM)
+
+    /** Source languages shown in Browse, comma separated; empty shows every language. */
+    val sourceLangs = string("source_langs", "en,ar")
+    /** Pinned source ids, comma separated; pinned sources show first in Browse and in global search. */
+    val pinnedSources = string("pinned_sources", "")
+
+    /** Save downloaded chapters translated. Translation comes in a later Windows version. */
+    val translateDownloads = bool("translate_downloads", false)
+
+    val anilistClientId = string("anilist_client_id", ANILIST_CLIENT_ID)
+    val malClientId = string("mal_client_id", MAL_CLIENT_ID)
+    val anilistToken = string("track_token_anilist", "")
+    val anilistUserId = string("track_user_anilist", "")
+    val malToken = string("track_token_mal", "")
+    val malVerifier = string("track_verifier_mal", "")
+
+    /** Extension repo index URLs, one per line. */
+    val repos = string("repos", "")
+    /** Kept for screens shared with Android; on the desktop every extension comes from a repo. */
+    val trustedKeys = string("trusted_keys", "")
+}

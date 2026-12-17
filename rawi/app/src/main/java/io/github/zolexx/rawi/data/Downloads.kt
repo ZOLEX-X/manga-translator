@@ -1,15 +1,10 @@
 package io.github.zolexx.rawi.data
 
 import android.content.Context
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
-import androidx.work.WorkManager
 import eu.kanade.tachiyomi.source.model.SChapter
 import io.github.zolexx.rawi.Rawi
-import io.github.zolexx.rawi.work.DownloadWorker
+import io.github.zolexx.rawi.work.startDownloadWork
+import io.github.zolexx.rawi.work.stopDownloadWork
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -122,7 +117,7 @@ class Downloads(private val context: Context) {
     fun cancelAll() {
         _queue.value = emptyList()
         saveQueue()
-        WorkManager.getInstance(context).cancelUniqueWork(WORK)
+        stopDownloadWork(context)
         progress.value = null
     }
 
@@ -155,17 +150,10 @@ class Downloads(private val context: Context) {
         saveQueue()
     }
 
-    fun start() {
-        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
-    }
+    fun start() = startDownloadWork(context)
 
     companion object {
         const val INFO = "info.json"
-        private const val WORK = "downloads"
         fun pageName(index: Int) = "%03d".format(index + 1)
     }
 }

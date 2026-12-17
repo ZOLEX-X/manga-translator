@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 rootProject.name = "Rawi"
 include(":app")
 include(":extension-api")
+include(":desktop")

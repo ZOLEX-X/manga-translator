@@ -1,8 +1,6 @@
 package io.github.zolexx.rawi.ui.screens
 
 import android.widget.Toast
-import io.github.zolexx.rawi.ui.Auth
-import androidx.fragment.app.FragmentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.filled.Lock
@@ -42,16 +40,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import io.github.zolexx.rawi.R
 import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.data.MangaRef
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.MangaCard
 import io.github.zolexx.rawi.ui.Message
 import io.github.zolexx.rawi.ui.Screen
-import io.github.zolexx.rawi.work.UpdateWorker
+import io.github.zolexx.rawi.ui.checkForNewChapters
+import io.github.zolexx.rawi.ui.rawiMark
+import io.github.zolexx.rawi.ui.unlockHiddenLists
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +74,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.ic_rawi_mark), null, Modifier.size(28.dp))
+                        Image(rawiMark(), null, Modifier.size(28.dp))
                         Spacer(Modifier.width(10.dp))
                         Text("Library")
                     }
@@ -84,12 +82,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                 actions = {
                     if (anyHidden) {
                         IconButton({
-                            val activity = context as? FragmentActivity
-                            when {
-                                showHidden -> Rawi.library.showHidden.value = false
-                                activity == null || !Auth.available(activity) -> Rawi.library.showHidden.value = true
-                                else -> Auth.authenticate(activity, "Show hidden lists") { Rawi.library.showHidden.value = true }
-                            }
+                            if (showHidden) Rawi.library.showHidden.value = false else unlockHiddenLists(context)
                         }) {
                             Icon(
                                 Icons.Default.Lock,
@@ -99,7 +92,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                         }
                     }
                     IconButton({
-                        UpdateWorker.checkNow(context)
+                        checkForNewChapters(context)
                         Toast.makeText(context, "Checking your library for new chapters…", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Default.Refresh, "Check for new chapters") }
                     IconButton({ nav.push(Screen.GlobalSearch()) }) { Icon(Icons.Default.Search, "Search all sources") }

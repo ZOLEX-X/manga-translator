@@ -1,0 +1,233 @@
+package io.github.zolexx.rawi.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.data.PageWidth
+import io.github.zolexx.rawi.data.Pref
+import io.github.zolexx.rawi.data.ReadingMode
+import io.github.zolexx.rawi.data.TextSize
+import io.github.zolexx.rawi.data.ThemeMode
+import io.github.zolexx.rawi.desktop.dataDir
+import io.github.zolexx.rawi.ui.theme.Palette
+import io.github.zolexx.rawi.ui.theme.isDark
+import io.github.zolexx.rawi.ui.theme.scheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+const val DESKTOP_VERSION = "0.1"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen() {
+    val s = Rawi.settings
+    val palette by s.palette.state.collectAsState()
+    val mode by s.themeMode.state.collectAsState()
+    val pureBlack by s.pureBlack.state.collectAsState()
+    val dark = isDark()
+    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+        LazyColumn(Modifier.widthIn(max = 900.dp), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp)) {
+            item { Header("Look") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(Palette.entries) { p -> ThemeSwatch(p, p == palette, dark) { s.palette.set(p) } }
+                }
+            }
+            item {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+                    ThemeMode.entries.forEachIndexed { i, m ->
+                        SegmentedButton(mode == m, { s.themeMode.set(m) }, SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) { Text(m.label) }
+                    }
+                }
+            }
+            item { SwitchRow("Pure black dark theme", "For OLED screens", pureBlack) { s.pureBlack.set(it) } }
+            item { ChoiceRow("Text size", s.textSize, TextSize.entries) { it.label } }
+
+            item { Header("Reading") }
+            item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
+            item { ChoiceRow("Webtoon page width", s.pageWidth, PageWidth.entries) { it.label } }
+            item {
+                Text(
+                    "In the reader: arrow keys, Page Up/Down or Space turn pages, F11 or F goes full screen, Esc goes back.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            item { Header("Downloads") }
+            item { DownloadsRows() }
+
+            item { Header("About") }
+            item {
+                ListItem(
+                    headlineContent = { Text("Rawi for Windows $DESKTOP_VERSION") },
+                    supportingContent = {
+                        Text("Open source manga, manhwa and manhua reader. Works with Tachiyomi and Mihon extensions. Page translation comes in the next version.")
+                    },
+                )
+            }
+            item {
+                ListItem(
+                    headlineContent = { Text("Open Rawi's data folder") },
+                    supportingContent = { Text(dataDir.path) },
+                    modifier = Modifier.clickable { runCatching { java.awt.Desktop.getDesktop().open(dataDir.apply { mkdirs() }) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsRows() {
+    val queue by Rawi.downloads.queue.collectAsState()
+    val done by Rawi.downloads.done.collectAsState()
+    var size by remember { mutableStateOf<Long?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(done) { size = withContext(Dispatchers.IO) { Rawi.downloads.sizeBytes() } }
+    if (queue.isNotEmpty()) {
+        ListItem(
+            headlineContent = { Text("${queue.size} chapter(s) waiting to download") },
+            supportingContent = { Text("Click to cancel them all") },
+            modifier = Modifier.clickable { Rawi.downloads.cancelAll() },
+        )
+    }
+    ListItem(
+        headlineContent = { Text("Downloaded chapters") },
+        supportingContent = {
+            Text("${done.size} chapter(s)" + (size?.let { " · ${it / (1024 * 1024)} MB" } ?: "") + if (done.isNotEmpty()) " · click to delete all" else "")
+        },
+        modifier = Modifier.clickable(enabled = done.isNotEmpty()) { confirmDelete = true },
+    )
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete all downloads?") },
+            text = { Text("${done.size} chapter(s) will be removed from this computer. You can download them again.") },
+            confirmButton = {
+                TextButton({
+                    Rawi.downloads.deleteAll()
+                    confirmDelete = false
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun ThemeSwatch(palette: Palette, selected: Boolean, dark: Boolean, onClick: () -> Unit) {
+    val colors = palette.scheme(dark, pureBlack = false)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable(onClick = onClick)) {
+        Box(
+            Modifier
+                .size(width = 72.dp, height = 104.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.background)
+                .border(BorderStroke(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else colors.outlineVariant), RoundedCornerShape(14.dp)),
+        ) {
+            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(colors.primary))
+                Box(Modifier.width(30.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.secondaryContainer))
+                Box(Modifier.width(38.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceVariant))
+            }
+            Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(18.dp).clip(CircleShape).background(colors.tertiary), contentAlignment = Alignment.Center) {
+                if (selected) Icon(Icons.Default.Check, null, Modifier.size(12.dp), tint = colors.onTertiary)
+            }
+        }
+        Text(palette.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        trailingContent = { Switch(checked, onChange) },
+        modifier = Modifier.clickable { onChange(!checked) },
+    )
+}
+
+@Composable
+internal fun <T> ChoiceRow(title: String, pref: Pref<T>, options: List<T>, label: (T) -> String) {
+    val value by pref.state.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    ListItem(headlineContent = { Text(title) }, supportingContent = { Text(label(value)) }, modifier = Modifier.clickable { open = true })
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(title) },
+            text = {
+                Column {
+                    options.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                pref.set(option)
+                                open = false
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(option == value, {
+                                pref.set(option)
+                                open = false
+                            })
+                            Text(label(option))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ open = false }) { Text("Close") } },
+        )
+    }
+}

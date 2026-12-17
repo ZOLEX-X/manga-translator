@@ -3,8 +3,14 @@ package io.github.zolexx.rawi.work
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.source.model.SChapter
 import io.github.zolexx.rawi.Rawi
@@ -21,6 +27,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** Starts working through the download queue in the background. The desktop app has its own version. */
+fun startDownloadWork(context: Context) {
+    val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        .build()
+    WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+}
+
+fun stopDownloadWork(context: Context) {
+    WorkManager.getInstance(context).cancelUniqueWork(WORK)
+}
+
+private const val WORK = "downloads"
 
 /** Works through the download queue one chapter at a time, translating pages when that's on. */
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

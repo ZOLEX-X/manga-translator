@@ -1,0 +1,25 @@
+#include <winver.h>
+
+1 ICON "rawi.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION RAWI_VERSION_NUM
+PRODUCTVERSION RAWI_VERSION_NUM
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Rawi - manga reader with translation"
+      VALUE "ProductName", "Rawi"
+      VALUE "FileVersion", RAWI_VERSION
+      VALUE "ProductVersion", RAWI_VERSION
+      VALUE "OriginalFilename", "Rawi.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

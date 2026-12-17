@@ -49,9 +49,21 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version = "5.13.4"
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher", version = "1.13.4" }
 kotest-assertions = { module = "io.kotest:kotest-assertions-core", version = "6.2.7" }
 
+# Windows (desktop) app
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+xmlutil-core-jvm = { module = "io.github.pdvrieze.xmlutil:core-jvm", version = "1.0.2" }
+dex2jar = { module = "de.femtopedia.dex2jar:dex-translator", version = "2.4.39" }
+dexlib2 = { module = "com.android.tools.smali:smali-dexlib2", version = "3.0.10" }
+apksig = { module = "com.android.tools.build:apksig", version.ref = "agp" }
+rhino = { module = "org.mozilla:rhino", version = "1.9.3" }
+desktop-icons = { module = "org.jetbrains.compose.material:material-icons-core", version = "1.7.3" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version = "1.13.0" }
