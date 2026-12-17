@@ -65,7 +65,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.zolexx.rawi.BuildConfig
 import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.data.ANILIST_CLIENT_ID
+import io.github.zolexx.rawi.data.MAL_CLIENT_ID
 import io.github.zolexx.rawi.data.Pref
+import io.github.zolexx.rawi.data.TrackService
+import io.github.zolexx.rawi.data.Tracking
 import io.github.zolexx.rawi.data.ReadingMode
 import io.github.zolexx.rawi.data.TextSize
 import io.github.zolexx.rawi.data.UpdateInterval
@@ -196,6 +200,9 @@ fun SettingsScreen() {
                     },
                 )
             }
+
+            item { Header("Tracking") }
+            item { TrackingRows() }
 
             item { Header("Backup") }
             item { BackupRows() }
@@ -424,6 +431,51 @@ private fun BackupRows() {
             dismissButton = { TextButton({ restoring = null }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun TrackingRows() {
+    val context = LocalContext.current
+    val s = Rawi.settings
+    val anilistToken by s.anilistToken.state.collectAsState()
+    val malToken by s.malToken.state.collectAsState()
+    val anilistId by s.anilistClientId.state.collectAsState()
+    val malId by s.malClientId.state.collectAsState()
+    for (service in TrackService.entries) {
+        val anilist = service == TrackService.ANILIST
+        val connected = (if (anilist) anilistToken else malToken).isNotBlank()
+        val hasId = (if (anilist) anilistId else malId).isNotBlank()
+        ListItem(
+            headlineContent = { Text(service.label) },
+            supportingContent = {
+                Text(
+                    when {
+                        connected -> "Connected. Chapters you finish are marked read there."
+                        hasId -> "Tap to sign in"
+                        else -> "Add the client ID below first"
+                    },
+                )
+            },
+            trailingContent = { if (connected) TextButton({ Tracking.signOut(service) }) { Text("Disconnect") } },
+            modifier = Modifier.clickable(enabled = !connected) {
+                if (hasId) Tracking.signIn(context, service)
+                else Toast.makeText(context, "Add the ${service.label} client ID first", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    // Hidden once Rawi ships with its own registered apps.
+    if (ANILIST_CLIENT_ID.isBlank()) {
+        TextRow("AniList client ID", s.anilistClientId, hint = "From anilist.co/settings/developer, redirect URL rawi://anilist-auth")
+    }
+    if (MAL_CLIENT_ID.isBlank()) {
+        TextRow("MyAnimeList client ID", s.malClientId, hint = "From myanimelist.net/apiconfig, redirect URL rawi://myanimelist-auth")
+    }
+    Text(
+        "Link a series with the tracking button on its page.",
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

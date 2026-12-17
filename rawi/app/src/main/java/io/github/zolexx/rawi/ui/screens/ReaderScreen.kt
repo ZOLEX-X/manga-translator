@@ -109,6 +109,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import eu.kanade.tachiyomi.source.model.Page
 import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.data.Tracking
 import io.github.zolexx.rawi.data.ReadingMode
 import io.github.zolexx.rawi.reader.ChapterLoader
 import io.github.zolexx.rawi.reader.ImageSlices
@@ -203,19 +204,25 @@ fun ReaderScreen(screen: Screen.Reader) {
         return (now - clock[0]).coerceIn(0, IDLE_CAP_MS).also { clock[0] = now }
     }
     var lastPage by remember(chapterIndex) { mutableIntStateOf(-1) }
+    val tracked = remember(chapterIndex) { booleanArrayOf(false) }
     LaunchedEffect(current, pages, finished) {
         translator?.focus = current
         val count = pages?.size ?: return@LaunchedEffect
         val turned = if (lastPage != -1 && lastPage != current) 1 else 0
         lastPage = current
         val readMs = activeMs()
+        val done = finished || current >= count - 1
         withContext(Dispatchers.IO) {
             Rawi.library.saveProgress(
                 screen.ref, chapter.url, chapter.name, current,
-                finished = finished || current >= count - 1,
+                finished = done,
                 readMs = readMs,
                 pagesRead = turned,
             )
+        }
+        if (done && !tracked[0]) {
+            tracked[0] = true
+            Rawi.scope.launch(Dispatchers.IO) { Tracking.chapterRead(screen.ref, chapter) }
         }
     }
     DisposableEffect(Unit) {

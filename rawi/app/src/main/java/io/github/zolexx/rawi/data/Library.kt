@@ -49,6 +49,8 @@ private data class LibraryData(
     val hiddenLists: Set<String> = emptySet(),
     /** Reading per day, keyed by ISO date. */
     val stats: Map<String, DayStats> = emptyMap(),
+    /** Tracking-site links per series: service name to link. */
+    val tracks: Map<String, Map<String, TrackLink>> = emptyMap(),
 )
 
 data class HistoryEntry(val manga: MangaRef, val progress: Progress)
@@ -125,6 +127,13 @@ class Library(context: Context) {
         !showHidden.value && data.value.hiddenLists.isNotEmpty() && listsOf(manga).any { it in data.value.hiddenLists }
 
     val stats: Map<String, DayStats> get() = data.value.stats
+
+    fun tracks(manga: MangaRef): Map<String, TrackLink> = data.value.tracks[manga.key].orEmpty()
+
+    fun setTrack(manga: MangaRef, service: TrackService, link: TrackLink?) = update { d ->
+        val mine = d.tracks[manga.key].orEmpty().let { if (link == null) it - service.name else it + (service.name to link) }
+        d.copy(tracks = d.tracks + (manga.key to mine))
+    }
 
     /** Adds reading time to today, e.g. when the reader closes. */
     fun addReadingTime(ms: Long) {

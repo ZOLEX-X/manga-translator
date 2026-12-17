@@ -1,6 +1,12 @@
 package io.github.zolexx.rawi.ui
 
 import android.Manifest
+import android.content.Intent
+import android.widget.Toast
+import io.github.zolexx.rawi.data.Tracking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,9 +121,26 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        finishSignIn(intent)
+    }
+
+    /** AniList and MyAnimeList send the browser back to rawi://…-auth after sign-in. */
+    private fun finishSignIn(intent: Intent?) {
+        val uri = intent?.data?.takeIf { it.scheme == "rawi" } ?: return
+        val app = applicationContext
+        Rawi.scope.launch(Dispatchers.Main) {
+            val message = runCatching { withContext(Dispatchers.IO) { Tracking.handleRedirect(uri) } }
+                .fold({ it?.let { service -> "Connected to ${service.label}" } }, { "Sign-in failed: ${it.message}" })
+            message?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) finishSignIn(intent)
         locked = Rawi.settings.appLock.get()
         // Download progress and new chapter alerts need this on Android 13 and newer.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

@@ -52,6 +52,10 @@ class Pref<T>(
     }
 }
 
+/** Client IDs of the Rawi apps registered on AniList and MyAnimeList; empty until they exist. */
+const val ANILIST_CLIENT_ID = ""
+const val MAL_CLIENT_ID = ""
+
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("rawi", Context.MODE_PRIVATE)
 
@@ -111,6 +115,14 @@ class Settings(context: Context) {
     val lockAfter = enum("lock_after", LockAfter.SOON)
     /** Extension packages to install once repos load, after restoring a backup. */
     val pendingExtensions = string("pending_extensions", "")
+
+    // Tracking. Client IDs come from apps registered on AniList / MyAnimeList; tokens are secrets kept out of backups.
+    val anilistClientId = string("anilist_client_id", ANILIST_CLIENT_ID)
+    val malClientId = string("mal_client_id", MAL_CLIENT_ID)
+    val anilistToken = string("track_token_anilist", "")
+    val anilistUserId = string("track_user_anilist", "")
+    val malToken = string("track_token_mal", "")
+    val malVerifier = string("track_verifier_mal", "")
 
     /** Extension repo index URLs, one per line. */
     val repos = string("repos", "")

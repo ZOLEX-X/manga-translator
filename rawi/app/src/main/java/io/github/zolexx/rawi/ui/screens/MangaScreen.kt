@@ -70,6 +70,7 @@ import io.github.zolexx.rawi.ui.DownloadDoneIcon
 import io.github.zolexx.rawi.ui.DownloadIcon
 import io.github.zolexx.rawi.ui.Cover
 import io.github.zolexx.rawi.ui.LocalNav
+import io.github.zolexx.rawi.ui.SyncIcon
 import io.github.zolexx.rawi.ui.Message
 import io.github.zolexx.rawi.ui.Screen
 import io.github.zolexx.rawi.ui.rememberScreen
@@ -137,6 +138,7 @@ fun MangaScreen(ref: MangaRef) {
     var chapterMenu by remember { mutableStateOf<Int?>(null) }
     var pickingLists by remember { mutableStateOf(false) }
     var downloadMenu by remember { mutableStateOf(false) }
+    var tracking by remember { mutableStateOf(false) }
     val downloaded by Rawi.downloads.done.collectAsState()
     val queue by Rawi.downloads.queue.collectAsState()
     val downloading by Rawi.downloads.progress.collectAsState()
@@ -181,6 +183,7 @@ fun MangaScreen(ref: MangaRef) {
                             }
                         }
                     }
+                    IconButton({ tracking = true }) { Icon(SyncIcon, "Tracking") }
                     (source as? HttpSource)?.let { http ->
                         TextButton({ nav.push(Screen.Web(runCatching { http.getMangaUrl(current.toSManga()) }.getOrDefault(http.baseUrl))) }) {
                             Text("WebView")
@@ -358,6 +361,7 @@ fun MangaScreen(ref: MangaRef) {
         }
     }
     if (pickingLists) ListPickerDialog(current) { pickingLists = false }
+    if (tracking) TrackingDialog(current, chapters.orEmpty()) { tracking = false }
 }
 
 /** A chapter's download state: tap to download, tap a waiting one to cancel. */
