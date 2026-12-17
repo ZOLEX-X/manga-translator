@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.time.LocalDate
 
 /** A manga, identified by its source and its URL within that source. */
 @Serializable
@@ -44,6 +45,10 @@ private data class LibraryData(
     val lists: List<String> = listOf("Manga", "Manhwa", "Manhua"),
     /** Lists each saved series is in. */
     val mangaLists: Map<String, Set<String>> = emptyMap(),
+    /** Lists kept out of sight until the user unlocks them. */
+    val hiddenLists: Set<String> = emptySet(),
+    /** Reading per day, keyed by ISO date. */
+    val stats: Map<String, DayStats> = emptyMap(),
 )
 
 data class HistoryEntry(val manga: MangaRef, val progress: Progress)
@@ -55,6 +60,9 @@ class Library(context: Context) {
 
     val saved: List<MangaRef> get() = data.value.saved
     val state: StateFlow<*> get() = data
+
+    /** Whether hidden lists show, for this session only; set after the user unlocks them. */
+    val showHidden = MutableStateFlow(false)
 
     private fun load(): LibraryData =
         runCatching { Rawi.json.decodeFromString(LibraryData.serializer(), file.readText()) }.getOrNull()
@@ -98,12 +106,35 @@ class Library(context: Context) {
         if (name.isEmpty() || name in d.lists) return@update d
         d.copy(
             lists = d.lists.map { if (it == old) name else it },
+            hiddenLists = if (old in d.hiddenLists) d.hiddenLists - old + name else d.hiddenLists,
             mangaLists = d.mangaLists.mapValues { (_, lists) -> if (old in lists) lists - old + name else lists },
         )
     }
 
     fun deleteList(name: String) = update { d ->
-        d.copy(lists = d.lists - name, mangaLists = d.mangaLists.mapValues { it.value - name })
+        d.copy(lists = d.lists - name, mangaLists = d.mangaLists.mapValues { it.value - name }, hiddenLists = d.hiddenLists - name)
+    }
+
+    fun isListHidden(name: String) = name in data.value.hiddenLists
+
+    fun setListHidden(name: String, hidden: Boolean) =
+        update { it.copy(hiddenLists = if (hidden) it.hiddenLists + name else it.hiddenLists - name) }
+
+    /** In a hidden list, and hidden lists aren't unlocked. */
+    fun isHidden(manga: MangaRef): Boolean =
+        !showHidden.value && data.value.hiddenLists.isNotEmpty() && listsOf(manga).any { it in data.value.hiddenLists }
+
+    val stats: Map<String, DayStats> get() = data.value.stats
+
+    /** Adds reading time to today, e.g. when the reader closes. */
+    fun addReadingTime(ms: Long) {
+        if (ms > 0) update { it.copy(stats = it.stats.addToday(DayStats(readMs = ms))) }
+    }
+
+    private fun Map<String, DayStats>.addToday(add: DayStats): Map<String, DayStats> {
+        val day = LocalDate.now().toString()
+        val old = this[day] ?: DayStats()
+        return this + (day to DayStats(old.readMs + add.readMs, old.chapters + add.chapters, old.pages + add.pages))
     }
 
     /** Unread chapters of a series, or null until its chapter list has been loaded once. */
@@ -133,10 +164,22 @@ class Library(context: Context) {
 
     fun clearHistory() = update { it.copy(seen = emptyMap()) }
 
-    fun saveProgress(manga: MangaRef, chapterUrl: String, chapterName: String, page: Int, finished: Boolean) =
+    /** Saves the place in [manga]; [readMs] and [pagesRead] go to today's reading stats. */
+    fun saveProgress(
+        manga: MangaRef,
+        chapterUrl: String,
+        chapterName: String,
+        page: Int,
+        finished: Boolean,
+        readMs: Long = 0,
+        pagesRead: Int = 0,
+    ) =
         update { d ->
-            val read = d.readChapters[manga.key].orEmpty().let { if (finished) it + chapterUrl else it }
+            val old = d.readChapters[manga.key].orEmpty()
+            val read = if (finished) old + chapterUrl else old
+            val newlyRead = if (finished && chapterUrl !in old) 1 else 0
             d.copy(
+                stats = d.stats.addToday(DayStats(readMs, newlyRead, pagesRead)),
                 progress = d.progress + (manga.key to Progress(chapterUrl, chapterName, page, System.currentTimeMillis())),
                 readChapters = d.readChapters + (manga.key to read),
                 seen = d.seen + (manga.key to manga),

@@ -26,6 +26,12 @@ enum class UpdateInterval(val label: String, val hours: Int) {
     H24("Once a day", 24),
 }
 
+enum class LockAfter(val label: String, val ms: Long) {
+    SOON("When I come back after 10 seconds", 10_000),
+    ONE_MIN("After 1 minute away", 60_000),
+    FIVE_MIN("After 5 minutes away", 300_000),
+}
+
 enum class ReadingMode(val label: String) {
     WEBTOON("Vertical scroll (webtoon)"),
     PAGED_LTR("Pages, left to right"),
@@ -99,6 +105,12 @@ class Settings(context: Context) {
     /** Save downloaded chapters translated, with the translation settings at download time. */
     val translateDownloads = bool("translate_downloads", true)
     val updateInterval = enum("update_interval", UpdateInterval.H12)
+
+    /** Ask for fingerprint, face or screen lock when Rawi opens. */
+    val appLock = bool("app_lock", false)
+    val lockAfter = enum("lock_after", LockAfter.SOON)
+    /** Extension packages to install once repos load, after restoring a backup. */
+    val pendingExtensions = string("pending_extensions", "")
 
     /** Extension repo index URLs, one per line. */
     val repos = string("repos", "")

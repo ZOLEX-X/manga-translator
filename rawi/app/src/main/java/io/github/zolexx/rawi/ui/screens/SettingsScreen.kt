@@ -1,6 +1,14 @@
 package io.github.zolexx.rawi.ui.screens
 
 import android.os.Build
+import kotlinx.coroutines.launch
+import io.github.zolexx.rawi.ui.Auth
+import io.github.zolexx.rawi.data.LockAfter
+import io.github.zolexx.rawi.data.Backup
+import androidx.fragment.app.FragmentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.app.Activity
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -189,6 +197,12 @@ fun SettingsScreen() {
                 )
             }
 
+            item { Header("Backup") }
+            item { BackupRows() }
+
+            item { Header("Privacy") }
+            item { LockRows() }
+
             item { Header("About") }
             item {
                 ListItem(
@@ -352,6 +366,86 @@ private fun DownloadsRows() {
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun BackupRows() {
+    val context = LocalContext.current
+    var restoring by remember { mutableStateOf<android.net.Uri?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        Rawi.scope.launch(Dispatchers.IO) {
+            val result = runCatching { context.contentResolver.openOutputStream(uri)!!.use { Backup.write(context, it) } }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    result.fold({ "Backup saved" }, { "Couldn't save the backup: ${it.message}" }),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restoring = uri }
+    ListItem(
+        headlineContent = { Text("Save a backup") },
+        supportingContent = {
+            Text("Library, lists, history, stats, fixed translations and settings in one file. Pick Google Drive in the file picker to keep it online.")
+        },
+        modifier = Modifier.clickable { save.launch("rawi-backup-${java.time.LocalDate.now()}.json") },
+    )
+    ListItem(
+        headlineContent = { Text("Restore a backup") },
+        supportingContent = { Text("Replaces what's on this phone. Missing extensions install again from your repos.") },
+        modifier = Modifier.clickable { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+    )
+    Text(
+        "When phone backup is on, Android also saves Rawi's library to your Google account by itself.",
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    restoring?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { restoring = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("Your current library, history and settings on this phone are replaced. Rawi restarts afterwards. API keys are kept.") },
+            confirmButton = {
+                TextButton({
+                    restoring = null
+                    Rawi.scope.launch(Dispatchers.IO) {
+                        val result = runCatching { context.contentResolver.openInputStream(uri)!!.use { Backup.restore(context, it) } }
+                        withContext(Dispatchers.Main) {
+                            result.onSuccess { (context as? Activity)?.let(Backup::restart) }
+                                .onFailure { Toast.makeText(context, "Couldn't restore: ${it.message}", Toast.LENGTH_LONG).show() }
+                        }
+                    }
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton({ restoring = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun LockRows() {
+    val s = Rawi.settings
+    val activity = LocalContext.current as? FragmentActivity ?: return
+    val lock by s.appLock.state.collectAsState()
+    SwitchRow("Lock Rawi", "Ask for fingerprint, face or screen lock when Rawi opens", lock) { on ->
+        when {
+            !on -> s.appLock.set(false)
+            !Auth.available(activity) -> Toast.makeText(activity, "Set a screen lock or fingerprint on your phone first", Toast.LENGTH_LONG).show()
+            else -> Auth.authenticate(activity, "Turn on app lock") { s.appLock.set(true) }
+        }
+    }
+    if (lock) ChoiceRow("Lock again", s.lockAfter, LockAfter.entries) { it.label }
+    Text(
+        "To hide a library list, open the list icon in Library and tap the lock next to it. " +
+            "Hidden lists show again after you unlock them with the lock icon in Library.",
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** Why the phone got hot before, and what each choice costs. */

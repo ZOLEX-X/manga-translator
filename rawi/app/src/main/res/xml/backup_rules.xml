@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's automatic Google backup (Android 11 and older): library and settings, not downloads or extensions. -->
+<full-backup-content>
+    <exclude domain="file" path="downloads/" />
+    <exclude domain="file" path="exts/" />
+</full-backup-content>

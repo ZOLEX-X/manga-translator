@@ -5,7 +5,23 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import io.github.zolexx.rawi.R
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
+import android.os.SystemClock
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -77,14 +93,32 @@ fun <T> rememberScreen(key: String, init: () -> T): T {
     return remember(store) { store.getOrPut(key, init) as T }
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val nav = Navigator()
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private var locked by mutableStateOf(false)
+    private var leftAt = 0L
+
+    override fun onStart() {
+        super.onStart()
+        val away = SystemClock.elapsedRealtime() - leftAt
+        if (Rawi.settings.appLock.get() && leftAt > 0 && away >= Rawi.settings.lockAfter.get().ms) locked = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // The PIN screen of the unlock prompt is another activity; going to it isn't leaving Rawi.
+        if (!Auth.inProgress) {
+            leftAt = SystemClock.elapsedRealtime()
+            Rawi.library.showHidden.value = false
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        locked = Rawi.settings.appLock.get()
         // Download progress and new chapter alerts need this on Android 13 and newer.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -100,6 +134,10 @@ class MainActivity : ComponentActivity() {
             RawiTheme {
                 CompositionLocalProvider(LocalNav provides nav) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        if (locked) {
+                            LockScreen { Auth.authenticate(this@MainActivity, "Unlock Rawi") { locked = false } }
+                            return@Surface
+                        }
                         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
                         AnimatedContent(
                             targetState = nav.stack.last(),
@@ -121,5 +159,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LockScreen(unlock: () -> Unit) {
+    LaunchedEffect(Unit) { unlock() }
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(painterResource(R.drawable.ic_rawi_mark), null, Modifier.size(72.dp))
+        Text("Rawi is locked", style = MaterialTheme.typography.titleLarge)
+        Button(unlock) { Text("Unlock") }
     }
 }

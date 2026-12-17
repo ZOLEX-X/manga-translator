@@ -96,6 +96,7 @@ class ExtensionManager(private val context: Context) {
         Rawi.scope.launch {
             reload()
             refreshRepos()
+            installPending()
             // Repo keys make extensions installed by other readers trusted.
             if (_installed.value.any { !it.trusted }) reload()
         }
@@ -165,6 +166,18 @@ class ExtensionManager(private val context: Context) {
             reload()
         } finally {
             tmp.delete()
+        }
+    }
+
+    /** Installs the extensions a restored backup had, now that the repos are loaded. */
+    private suspend fun installPending() {
+        val pending = Rawi.settings.pendingExtensions.get().split(',').filter(String::isNotBlank)
+        if (pending.isEmpty()) return
+        Rawi.settings.pendingExtensions.set("")
+        val available = _repos.value.flatMap { it.extensions }
+        for (pkg in pending) {
+            val ext = available.firstOrNull { it.pkg == pkg } ?: continue
+            runCatching { install(ext) }
         }
     }
 

@@ -196,11 +196,32 @@ fun ReaderScreen(screen: Screen.Reader) {
             error = e.message ?: e.javaClass.simpleName
         }
     }
+    // Reading time counts the gaps between page turns, at most 2 minutes each, so a phone left open doesn't count.
+    val clock = remember { longArrayOf(System.currentTimeMillis()) }
+    fun activeMs(): Long {
+        val now = System.currentTimeMillis()
+        return (now - clock[0]).coerceIn(0, IDLE_CAP_MS).also { clock[0] = now }
+    }
+    var lastPage by remember(chapterIndex) { mutableIntStateOf(-1) }
     LaunchedEffect(current, pages, finished) {
         translator?.focus = current
         val count = pages?.size ?: return@LaunchedEffect
+        val turned = if (lastPage != -1 && lastPage != current) 1 else 0
+        lastPage = current
+        val readMs = activeMs()
         withContext(Dispatchers.IO) {
-            Rawi.library.saveProgress(screen.ref, chapter.url, chapter.name, current, finished = finished || current >= count - 1)
+            Rawi.library.saveProgress(
+                screen.ref, chapter.url, chapter.name, current,
+                finished = finished || current >= count - 1,
+                readMs = readMs,
+                pagesRead = turned,
+            )
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val ms = activeMs()
+            Rawi.scope.launch(Dispatchers.IO) { Rawi.library.addReadingTime(ms) }
         }
     }
     ImmersiveMode(!menu)
@@ -742,3 +763,5 @@ private fun FixTranslationSheet(index: Int, translator: ChapterTranslator, serie
         }
     }
 }
+
+private const val IDLE_CAP_MS = 120_000L

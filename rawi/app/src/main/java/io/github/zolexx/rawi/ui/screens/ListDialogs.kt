@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -82,7 +83,7 @@ fun ListsEditorDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Long-press a series in the library to put it in lists.",
+                    "Long-press a series in the library to put it in lists. A list with a lit lock is hidden until you unlock it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),
@@ -103,6 +104,14 @@ fun ListsEditorDialog(onDismiss: () -> Unit) {
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(name, Modifier.weight(1f))
+                            val hidden = Rawi.library.isListHidden(name)
+                            IconButton({ Rawi.library.setListHidden(name, !hidden) }) {
+                                Icon(
+                                    Icons.Default.Lock,
+                                    if (hidden) "Show $name" else "Hide $name",
+                                    tint = if (hidden) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            }
                             IconButton({ editing = name; text = name }) { Icon(Icons.Default.Edit, "Rename $name") }
                             IconButton({ Rawi.library.deleteList(name) }) { Icon(Icons.Default.Delete, "Delete $name") }
                         }

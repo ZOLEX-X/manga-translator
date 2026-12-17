@@ -1,6 +1,11 @@
 package io.github.zolexx.rawi.ui.screens
 
 import android.widget.Toast
+import io.github.zolexx.rawi.ui.Auth
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,8 +60,10 @@ fun LibraryScreen(openBrowse: () -> Unit) {
     val context = LocalContext.current
     Rawi.library.state.collectAsState().value
     val installed by Rawi.extensions.installed.collectAsState()
-    val saved = Rawi.library.saved
-    val lists = Rawi.library.lists
+    val showHidden by Rawi.library.showHidden.collectAsState()
+    val saved = Rawi.library.saved.filterNot(Rawi.library::isHidden)
+    val anyHidden = Rawi.library.lists.any(Rawi.library::isListHidden)
+    val lists = Rawi.library.lists.filter { showHidden || !Rawi.library.isListHidden(it) }
     // null is "All".
     var list by rememberSaveable { mutableStateOf<String?>(null) }
     if (list != null && list !in lists) list = null
@@ -75,6 +82,22 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                     }
                 },
                 actions = {
+                    if (anyHidden) {
+                        IconButton({
+                            val activity = context as? FragmentActivity
+                            when {
+                                showHidden -> Rawi.library.showHidden.value = false
+                                activity == null || !Auth.available(activity) -> Rawi.library.showHidden.value = true
+                                else -> Auth.authenticate(activity, "Show hidden lists") { Rawi.library.showHidden.value = true }
+                            }
+                        }) {
+                            Icon(
+                                Icons.Default.Lock,
+                                if (showHidden) "Hide hidden lists" else "Show hidden lists",
+                                tint = if (showHidden) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        }
+                    }
                     IconButton({
                         UpdateWorker.checkNow(context)
                         Toast.makeText(context, "Checking your library for new chapters…", Toast.LENGTH_SHORT).show()

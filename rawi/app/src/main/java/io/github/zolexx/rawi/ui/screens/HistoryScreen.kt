@@ -1,6 +1,17 @@
 package io.github.zolexx.rawi.ui.screens
 
 import androidx.compose.foundation.clickable
+import java.util.Locale
+import java.time.format.TextStyle
+import io.github.zolexx.rawi.data.Stats
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -48,7 +59,8 @@ fun HistoryScreen() {
     val nav = LocalNav.current
     Rawi.library.state.collectAsState().value
     val installed by Rawi.extensions.installed.collectAsState()
-    val entries = Rawi.library.history()
+    Rawi.library.showHidden.collectAsState().value
+    val entries = Rawi.library.history().filterNot { Rawi.library.isHidden(it.manga) }
     var confirmClear by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -59,7 +71,7 @@ fun HistoryScreen() {
             )
         },
     ) { padding ->
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() && Rawi.library.stats.isEmpty()) {
             Message(
                 "Nothing read yet",
                 "Series you read show up here, newest first, with the chapter and page you stopped at.",
@@ -70,6 +82,7 @@ fun HistoryScreen() {
         val zone = ZoneId.systemDefault()
         val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
         LazyColumn(contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp)) {
+            item { StatsCard() }
             entries.groupBy { Instant.ofEpochMilli(it.progress.at).atZone(zone).toLocalDate() }.forEach { (day, list) ->
                 item(key = "day $day") {
                     Text(
@@ -118,6 +131,68 @@ fun HistoryScreen() {
             dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** Streak, today, this week and all time, with a bar for each of the last 7 days. */
+@Composable
+private fun StatsCard() {
+    val days = Rawi.library.stats
+    val today = LocalDate.now()
+    val week = Stats.lastDays(days, today, 7)
+    val todayStats = week.last().second
+    val streak = Stats.streak(days, today)
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                StatTile("Streak", if (streak == 1) "1 day" else "$streak days")
+                StatTile("Today", minutes(todayStats.readMs))
+                StatTile("This week", "${week.sumOf { it.second.chapters }} ch.")
+                StatTile("All time", "${days.values.sumOf { it.chapters }} ch.")
+            }
+            val max = week.maxOf { it.second.readMs }.coerceAtLeast(1)
+            Row(
+                Modifier.fillMaxWidth().height(72.dp).padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                week.forEach { (day, stats) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height((40 * stats.readMs / max).toInt().coerceAtLeast(2).dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        )
+                        Text(
+                            day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Text(
+                "Reading time this week: ${minutes(week.sumOf { it.second.readMs })} · all time: ${minutes(days.values.sumOf { it.readMs })}",
+                Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatTile(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun minutes(ms: Long): String {
+    val m = ms / 60_000
+    return if (m < 60) "$m min" else "${m / 60} h ${m % 60} min"
 }
 
 private fun dayLabel(day: LocalDate): String {
