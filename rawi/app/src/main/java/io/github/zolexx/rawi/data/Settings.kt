@@ -2,6 +2,7 @@ package io.github.zolexx.rawi.data
 
 import android.content.Context
 import io.github.zolexx.rawi.translate.AiProvider
+import io.github.zolexx.rawi.translate.BubbleFont
 import io.github.zolexx.rawi.translate.TranslateEngine
 import io.github.zolexx.rawi.translate.TranslateSource
 import io.github.zolexx.rawi.translate.TranslateTarget
@@ -54,6 +55,9 @@ class Settings(context: Context) {
     private fun bool(key: String, default: Boolean) =
         Pref({ prefs.getBoolean(key, default) }, { prefs.edit().putBoolean(key, it).apply() })
 
+    private fun float(key: String, default: Float) =
+        Pref({ prefs.getFloat(key, default) }, { prefs.edit().putFloat(key, it).apply() })
+
     private inline fun <reified E : Enum<E>> enum(key: String, default: E) = Pref(
         { runCatching { enumValueOf<E>(prefs.getString(key, default.name)!!) }.getOrDefault(default) },
         { prefs.edit().putString(key, it.name).apply() },
@@ -66,11 +70,20 @@ class Settings(context: Context) {
 
     val readingMode = enum("reading_mode", ReadingMode.WEBTOON)
     val keepScreenOn = bool("keep_screen_on", true)
+    /** Webtoon auto-scroll speed in dp per second. */
+    val autoScrollSpeed = float("auto_scroll_speed", 80f)
+    /** 0 is normal brightness; up to 0.8 darkens the pages. */
+    val dim = float("dim", 0f)
+    /** A warm, amber tint for reading at night. */
+    val warmFilter = bool("warm_filter", false)
+    /** Volume down for the next page, volume up for the previous one. */
+    val volumeKeys = bool("volume_keys", true)
 
     val translateOn = bool("translate_on", true)
     val translateSource = enum("translate_source", TranslateSource.AUTO)
     val translateTarget = enum("translate_target", TranslateTarget.ARABIC)
     val translateEngine = enum("translate_engine", TranslateEngine.GOOGLE)
+    val bubbleFont = enum("bubble_font", BubbleFont.AUTO)
     val aiProvider = enum("ai_provider", AiProvider.GEMINI)
     val aiModel = string("ai_model", "")
     val aiUrl = string("ai_url", "")

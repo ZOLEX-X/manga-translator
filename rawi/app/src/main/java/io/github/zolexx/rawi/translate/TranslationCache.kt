@@ -29,6 +29,10 @@ class TranslationCache(private val dir: File, private val maxBytes: Long = 300L 
         trim()
     }
 
+    fun remove(key: String) {
+        File(dir, key).delete()
+    }
+
     private fun trim() {
         val files = dir.listFiles()?.filter { !it.name.endsWith(".tmp") } ?: return
         var total = files.sumOf { it.length() }

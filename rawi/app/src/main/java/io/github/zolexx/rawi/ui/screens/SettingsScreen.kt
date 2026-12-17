@@ -66,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.zolexx.rawi.data.ThemeMode
 import io.github.zolexx.rawi.translate.AiProvider
+import io.github.zolexx.rawi.translate.BubbleFont
 import io.github.zolexx.rawi.translate.TranslateEngine
 import io.github.zolexx.rawi.translate.TranslateSource
 import io.github.zolexx.rawi.translate.TranslateTarget
@@ -114,6 +115,10 @@ fun SettingsScreen() {
                 val keepOn by s.keepScreenOn.state.collectAsState()
                 SwitchRow("Keep screen on while reading", null, keepOn) { s.keepScreenOn.set(it) }
             }
+            item {
+                val volume by s.volumeKeys.state.collectAsState()
+                SwitchRow("Turn pages with volume buttons", "Volume down for next, up for previous", volume) { s.volumeKeys.set(it) }
+            }
 
             item { Header("Translation") }
             item {
@@ -125,6 +130,7 @@ fun SettingsScreen() {
             item { ChoiceRow("Translate into", s.translateTarget, TranslateTarget.entries) { it.label } }
             item { ChoiceRow("Comic language", s.translateSource, TranslateSource.entries) { it.label } }
             item { ChoiceRow("Translator", s.translateEngine, TranslateEngine.entries, { it.note }) { it.label } }
+            item { ChoiceRow("Bubble font", s.bubbleFont, BubbleFont.entries) { it.label } }
             item { HeatNote(engine) }
             if (engine == TranslateEngine.AI) {
                 item { ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label } }

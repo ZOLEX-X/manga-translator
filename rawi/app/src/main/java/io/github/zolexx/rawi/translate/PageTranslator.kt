@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -52,10 +51,11 @@ data class TranslateConfig(
     val aiUrl: String,
     val glossary: String,
     val seriesId: Long?,
+    val font: BubbleFont = BubbleFont.AUTO,
 ) {
     val cacheKey: String
         get() = listOf(
-            PageTranslator.VERSION, engine, source, target,
+            PageTranslator.VERSION, engine, source, target, font,
             if (engine == TranslateEngine.AI) "$provider:$model:${glossary.hashCode()}" else "",
         ).joinToString("|")
 
@@ -73,13 +73,18 @@ data class TranslateConfig(
                 aiUrl = s.aiUrl.get().trim(),
                 glossary = s.glossary.get(),
                 seriesId = seriesId,
+                font = s.bubbleFont.get(),
             )
         }
     }
 }
 
+/** One translated bubble: the text OCR read and the translation drawn. */
+@kotlinx.serialization.Serializable
+data class PageLine(val original: String, val translation: String)
+
 /** What happened to one page. [note] explains a fallback, to show the reader once. */
-class PageResult(val image: ByteArray?, val note: String? = null)
+class PageResult(val image: ByteArray?, val note: String? = null, val lines: List<PageLine> = emptyList())
 
 /**
  * Translates the text of one page: ML Kit finds the text on the phone, a translator turns each
@@ -124,14 +129,21 @@ object PageTranslator {
             val inputs = texts.mapIndexed { i, text -> BubbleInput(text, crops?.get(i)) }
 
             var note: String? = null
-            val translations = tryTranslators(online, inputs, config) { note = it }
-                ?: cpu.withLock { texts.map { offline(it, config.source.code, config.target.code) } }
+            val fixes = Corrections.forSeries(config.seriesId, config.target.code)
+            // Every line already fixed by hand needs no translator.
+            val translations = if (fixes.isNotEmpty() && texts.all { Corrections.normalize(it) in fixes }) {
+                Corrections.apply(fixes, texts, texts.map { null })
+            } else {
+                val raw = tryTranslators(online, inputs, config) { note = it }
+                    ?: cpu.withLock { texts.map { offline(it, config.source.code, config.target.code) } }
+                Corrections.apply(fixes, texts, raw)
+            }
             bubbles.zip(translations).forEach { (bubble, t) -> bubble.translation = t.orEmpty() }
             val out = cpu.withLock {
-                draw(bitmap, bubbles, config.target.rtl)
+                draw(bitmap, bubbles, config.target.rtl, config.font)
                 ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
             }
-            return PageResult(out, note)
+            return PageResult(out, note, texts.zip(translations) { o, t -> PageLine(o, t.orEmpty()) })
         } finally {
             bitmap.recycle()
         }
@@ -282,7 +294,7 @@ object PageTranslator {
         return bytes
     }
 
-    private fun draw(bitmap: Bitmap, bubbles: List<Bubble>, rtl: Boolean) {
+    private fun draw(bitmap: Bitmap, bubbles: List<Bubble>, rtl: Boolean, font: BubbleFont) {
         val canvas = Canvas(bitmap)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         for (bubble in bubbles) {
@@ -295,7 +307,7 @@ object PageTranslator {
             canvas.drawRoundRect(RectF(cover.left, cover.top, cover.right, cover.bottom), radius, radius, fill)
             val area = textArea(bubble)
             val ink = if (ColorUtils.calculateLuminance(background) > 0.45) Color.BLACK else Color.WHITE
-            val layout = fitText(bubble.translation, area.width.toInt(), area.height, rtl, ink)
+            val layout = fitText(bubble.translation, area.width.toInt(), area.height, rtl, ink, font)
             canvas.save()
             canvas.translate(area.left, area.top + (area.height - layout.height) / 2)
             layout.draw(canvas)
@@ -311,10 +323,10 @@ object PageTranslator {
     }
 
     /** Largest text size, by binary search, at which the text wraps inside the area. */
-    private fun fitText(text: String, width: Int, height: Float, rtl: Boolean, color: Int): StaticLayout {
+    private fun fitText(text: String, width: Int, height: Float, rtl: Boolean, color: Int, font: BubbleFont): StaticLayout {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
-            typeface = Typeface.DEFAULT_BOLD
+            font.applyTo(this, rtl)
         }
         fun layout(size: Float): StaticLayout {
             paint.textSize = size

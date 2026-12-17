@@ -72,6 +72,24 @@ class ChapterTranslator(
         job = scope.launch(Dispatchers.Default) { translateAll() }
     }
 
+    /** The text of a translated page, for fixing lines by hand; null if it isn't translated. */
+    suspend fun lines(index: Int): List<PageLine>? = withContext(Dispatchers.IO) {
+        _ready.value[index]?.let { texts.get(it) }
+    }
+
+    /** Throws away page [index]'s translation and translates it again first, e.g. after a fix. */
+    fun retranslate(index: Int) {
+        _ready.value[index]?.let { key ->
+            cache.remove(key)
+            texts.remove(key)
+        }
+        failed.remove(index)
+        _ready.update { it - index }
+        _status.update { it.copy(done = _ready.value.size, failed = failed.size) }
+        focus = index
+        start()
+    }
+
     /** Tries the pages that failed again, e.g. after the network came back. */
     fun retryFailed() {
         failed.clear()
@@ -127,6 +145,7 @@ class ChapterTranslator(
             val result = PageTranslator.translate(original, config)
             eta.add(System.currentTimeMillis() - started)
             cache.put(key, result.image?.let { Buffer().write(it) })
+            if (result.lines.isNotEmpty()) texts.put(key, result.lines)
             result.note?.let { note -> _status.update { it.copy(note = note) } }
         }
         return key
@@ -165,5 +184,26 @@ class ChapterTranslator(
         private const val OFFLINE_REST_MS = 400L
         private const val RETRY_DELAY_MS = 1500L
         val cache by lazy { TranslationCache(File(Rawi.app.cacheDir, "translated")) }
+        private val texts by lazy { PageTexts(File(Rawi.app.cacheDir, "translated_text")) }
+    }
+}
+
+/**
+ * The lines of each translated page, next to the page cache, keyed the same way.
+ * shortcut: never trimmed (about 1 KB a page; Android clears cacheDir when space is low), trim with the page cache if it grows.
+ */
+private class PageTexts(private val dir: File) {
+    private val serializer = kotlinx.serialization.builtins.ListSerializer(PageLine.serializer())
+
+    fun get(key: String): List<PageLine>? =
+        runCatching { Rawi.json.decodeFromString(serializer, File(dir, key).readText()) }.getOrNull()
+
+    fun put(key: String, lines: List<PageLine>) {
+        dir.mkdirs()
+        File(dir, key).writeText(Rawi.json.encodeToString(serializer, lines))
+    }
+
+    fun remove(key: String) {
+        File(dir, key).delete()
     }
 }

@@ -1,0 +1,8 @@
+Fonts used to draw translated text, from https://github.com/google/fonts.
+All are licensed under the SIL Open Font License 1.1 (OFL.txt).
+
+Tajawal-Bold.ttf        Copyright 2017 Boutros International
+Almarai-Bold.ttf        Copyright 2019 Almarai Project Authors
+NotoNaskhArabic.ttf     Copyright 2022 The Noto Project Authors
+ComicNeue-Bold.ttf      Copyright 2014 The Comic Neue Project Authors
+Bangers-Regular.ttf     Copyright 2010 The Bangers Project Authors
