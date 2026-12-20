@@ -105,6 +105,11 @@ class Settings(context: Context) {
     val sourceLangs = string("source_langs", "en,ar")
     /** Pinned source ids, comma separated; pinned sources show first in Browse and in global search. */
     val pinnedSources = string("pinned_sources", "")
+    /** Languages the language rows offer, comma separated; empty offers every language. */
+    val barLangs = string("bar_langs", "")
+    /** Chapter list order and filter. Sources list chapters newest first. */
+    val chapterOldestFirst = bool("chapter_oldest_first", false)
+    val chapterUnreadOnly = bool("chapter_unread_only", false)
 
     /** Save downloaded chapters translated, with the translation settings at download time. */
     val translateDownloads = bool("translate_downloads", true)

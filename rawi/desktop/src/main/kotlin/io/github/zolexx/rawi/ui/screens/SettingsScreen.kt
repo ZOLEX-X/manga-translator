@@ -75,8 +75,17 @@ import io.github.zolexx.rawi.ui.ScrollBox
 import io.github.zolexx.rawi.data.UI_SCALES
 import io.github.zolexx.rawi.data.AUTO_SCROLL_SPEEDS
 import kotlin.math.roundToInt
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.3"
+const val DESKTOP_VERSION = "0.4"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -132,9 +141,12 @@ fun SettingsScreen() {
                 item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
                 item { ChoiceRow("Webtoon page width", s.pageWidth, PageWidth.entries) { it.label } }
                 item { ChoiceRow("Auto-scroll speed", s.autoScrollSpeed, AUTO_SCROLL_SPEEDS) { speedLabel(it) } }
+                item { PauseKeyRow(s.autoScrollPauseKey) }
                 item {
+                    val pauseKey by s.autoScrollPauseKey.state.collectAsState()
                     Hint(
                         "In the reader: arrow keys, Page Up/Down or Space turn pages, A starts or stops auto-scroll, " +
+                            "${keyName(pauseKey)} pauses it (tap to pause or go on, hold to pause while held), " +
                             "+ and - change its speed, F11 or F goes full screen, Esc goes back.",
                     )
                 }
@@ -244,6 +256,48 @@ private fun DownloadsRows() {
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** A key's name as the keyboard shows it: "Space", "P", "Ctrl". */
+internal fun keyName(code: Int): String = java.awt.event.KeyEvent.getKeyText(code)
+
+/** Picks the auto-scroll pause key: the next key pressed in the dialog. Esc cancels. */
+@Composable
+private fun PauseKeyRow(pref: Pref<Int>) {
+    val code by pref.state.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text("Auto-scroll pause key") },
+        supportingContent = { Text(keyName(code)) },
+        modifier = Modifier.clickable { open = true },
+    )
+    if (open) {
+        val focus = remember { FocusRequester() }
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("Press a key") },
+            text = {
+                Box(
+                    Modifier.fillMaxWidth().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                        if (e.key != Key.Escape) pref.set(e.key.nativeKeyCode)
+                        open = false
+                        true
+                    },
+                ) {
+                    Text("Press the key that should pause auto-scroll. Now: ${keyName(code)}. Esc cancels.")
+                }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            },
+            confirmButton = {
+                TextButton({
+                    pref.set(java.awt.event.KeyEvent.VK_SPACE)
+                    open = false
+                }) { Text("Use Space") }
+            },
+            dismissButton = { TextButton({ open = false }) { Text("Cancel") } },
         )
     }
 }

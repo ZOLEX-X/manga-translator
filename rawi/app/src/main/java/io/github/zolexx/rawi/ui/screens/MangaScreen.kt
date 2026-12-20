@@ -14,12 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -29,6 +30,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -140,6 +142,9 @@ fun MangaScreen(ref: MangaRef) {
     var chapterMenu by remember { mutableStateOf<Int?>(null) }
     var pickingLists by remember { mutableStateOf(false) }
     var downloadMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val oldestFirst by Rawi.settings.chapterOldestFirst.state.collectAsState()
+    val unreadOnly by Rawi.settings.chapterUnreadOnly.state.collectAsState()
     var tracking by remember { mutableStateOf(false) }
     val downloaded by Rawi.downloads.done.collectAsState()
     val queue by Rawi.downloads.queue.collectAsState()
@@ -292,16 +297,51 @@ fun MangaScreen(ref: MangaRef) {
                         }
                     }
                     else -> {
+                        // The source's index stays with each chapter: opening and "this and older" go by it.
+                        val shown = list.withIndex().toList()
+                            .let { if (oldestFirst) it.asReversed() else it }
+                            .filter { !unreadOnly || it.value.url !in read }
                         item {
                             val unread = list.count { it.url !in read }
-                            Text(
-                                "${list.size} chapters" + if (unread in 1 until list.size) " · $unread unread" else "",
-                                Modifier.padding(start = 16.dp, top = 16.dp),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${list.size} chapters" + if (unread in 1 until list.size) " · $unread unread" else "",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Box {
+                                    TextButton({ sortMenu = true }) {
+                                        Text((if (oldestFirst) "Oldest first" else "Newest first") + if (unreadOnly) " · Unread" else "")
+                                        Icon(Icons.Default.ArrowDropDown, null)
+                                    }
+                                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                                        listOf("Newest first" to false, "Oldest first" to true).forEach { (label, oldest) ->
+                                            DropdownMenuItem(
+                                                text = { Text(label) },
+                                                trailingIcon = { if (oldestFirst == oldest) Icon(Icons.Default.Check, null) },
+                                                onClick = {
+                                                    Rawi.settings.chapterOldestFirst.set(oldest)
+                                                    sortMenu = false
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("Unread only") },
+                                            trailingIcon = { Checkbox(unreadOnly, null) },
+                                            onClick = {
+                                                Rawi.settings.chapterUnreadOnly.set(!unreadOnly)
+                                                sortMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        itemsIndexed(list, key = { i, c -> c.url + i }) { i, chapter ->
+                        if (shown.isEmpty()) item {
+                            Text("No unread chapters.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        items(shown, key = { it.value.url + it.index }) { (i, chapter) ->
                             val isRead = chapter.url in read
                             Box {
                                 ListItem(

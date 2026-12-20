@@ -69,6 +69,10 @@ Open Rawi.exe. Keep the folder together: Rawi.exe needs the runtime and app fold
 Your library and settings are saved in %APPDATA%\\Rawi.
 Text reading uses Tesseract (Apache-2.0) with Leptonica (BSD-2-Clause) and tessdata_fast (Apache-2.0),
 in the ocr folder.
+
+"Windows protected your PC" / "Unknown publisher": Rawi isn't signed with a paid certificate yet.
+To skip that warning, right-click the downloaded zip, choose Properties, tick Unblock, press OK,
+then extract it. If you already extracted it, do the same on Rawi.exe. Or press More info > Run anyway.
 TXT
 
 rm -f "$OUT"

@@ -66,6 +66,9 @@ class Settings(context: Context) {
     private fun bool(key: String, default: Boolean) =
         Pref({ prefs.getBoolean(key, default) }, { prefs.edit().putBoolean(key, it).apply() })
 
+    private fun int(key: String, default: Int) =
+        Pref({ prefs.getInt(key, default) }, { prefs.edit().putInt(key, it).apply() })
+
     private fun float(key: String, default: Float) =
         Pref({ prefs.getFloat(key, default) }, { prefs.edit().putFloat(key, it).apply() })
 
@@ -83,11 +86,18 @@ class Settings(context: Context) {
     val readingMode = enum("reading_mode", ReadingMode.WEBTOON)
     val pageWidth = enum("page_width", PageWidth.MEDIUM)
     val autoScrollSpeed = float("auto_scroll_speed", 80f)
+    /** Key that pauses auto-scroll (tap to pause or resume, hold to pause while held), as a java.awt.event.KeyEvent code. */
+    val autoScrollPauseKey = int("auto_scroll_pause_key", java.awt.event.KeyEvent.VK_SPACE)
 
     /** Source languages shown in Browse, comma separated; empty shows every language. */
     val sourceLangs = string("source_langs", "en,ar")
     /** Pinned source ids, comma separated; pinned sources show first in Browse and in global search. */
     val pinnedSources = string("pinned_sources", "")
+    /** Languages the language rows offer, comma separated; empty offers every language. */
+    val barLangs = string("bar_langs", "")
+    /** Chapter list order and filter. Sources list chapters newest first. */
+    val chapterOldestFirst = bool("chapter_oldest_first", false)
+    val chapterUnreadOnly = bool("chapter_unread_only", false)
 
     val translateOn = bool("translate_on", true)
     val translateSource = enum("translate_source", TranslateSource.AUTO)

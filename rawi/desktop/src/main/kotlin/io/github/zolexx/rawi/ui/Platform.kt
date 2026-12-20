@@ -69,13 +69,19 @@ fun checkForNewChapters(context: Context) {
 @Composable
 fun ScrollBox(state: LazyListState, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier) {
     content()
-    VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    // matchParentSize: the bar is as tall as the list, so a short list in a dialog stays short.
+    Box(Modifier.matchParentSize()) {
+        VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
 }
 
 @Composable
 fun ScrollBox(state: LazyGridState, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier) {
     content()
-    VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    // matchParentSize: the bar is as tall as the list, so a short list in a dialog stays short.
+    Box(Modifier.matchParentSize()) {
+        VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
 }
 
 /** A sideways list with a scroll bar under it; the mouse wheel turns it too, which a mouse can't do by itself. */

@@ -71,6 +71,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -119,6 +121,9 @@ import io.github.zolexx.rawi.data.AUTO_SCROLL_SPEEDS
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** A pause-key press shorter than this is a tap (pause or resume); longer is a hold (pause while held). */
+private const val PAUSE_HOLD_MS = 300L
+
 /** Reading time counts between page turns, up to this long, so a reader left open doesn't count. */
 private const val IDLE_CAP_MS = 120_000L
 
@@ -150,6 +155,15 @@ fun ReaderScreen(screen: Screen.Reader) {
     var fixing by remember { mutableStateOf<Int?>(null) }
     var autoScroll by remember { mutableStateOf(false) }
     val speed by Rawi.settings.autoScrollSpeed.state.collectAsState()
+    // The pause key: a tap pauses or resumes, holding it pauses until it is let go.
+    var paused by remember { mutableStateOf(false) }
+    val pauseKey by Rawi.settings.autoScrollPauseKey.state.collectAsState()
+    var pauseDownAt by remember { mutableLongStateOf(0L) }
+    var pausedBeforeDown by remember { mutableStateOf(false) }
+    LaunchedEffect(autoScroll) {
+        paused = false
+        pauseDownAt = 0L
+    }
     fun changeSpeed(step: Int) {
         val i = AUTO_SCROLL_SPEEDS.indexOfFirst { it >= speed }.let { if (it < 0) AUTO_SCROLL_SPEEDS.lastIndex else it }
         Rawi.settings.autoScrollSpeed.set(AUTO_SCROLL_SPEEDS[(i + step).coerceIn(0, AUTO_SCROLL_SPEEDS.lastIndex)])
@@ -220,10 +234,10 @@ fun ReaderScreen(screen: Screen.Reader) {
         }
     }
     // Buttons and the fix sheet take keyboard focus; give it back so the reader keys keep working.
-    LaunchedEffect(menu, fixing, translator, autoScroll) { if (fixing == null) focus.requestFocus() }
+    LaunchedEffect(menu, fixing, translator, autoScroll, paused) { if (fixing == null) focus.requestFocus() }
     // In page modes auto-scroll turns the page: every 8 seconds at 1×.
-    LaunchedEffect(autoScroll, speed, mode, chapterIndex) {
-        if (!autoScroll || mode == ReadingMode.WEBTOON) return@LaunchedEffect
+    LaunchedEffect(autoScroll, paused, speed, mode, chapterIndex) {
+        if (!autoScroll || paused || mode == ReadingMode.WEBTOON) return@LaunchedEffect
         while (true) {
             delay((8000 * 80 / speed).toLong())
             turns.emit(1)
@@ -241,6 +255,22 @@ fun ReaderScreen(screen: Screen.Reader) {
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { e ->
+                if (autoScroll && e.key.nativeKeyCode == pauseKey) {
+                    when (e.type) {
+                        // Held keys repeat their key-down; only the first counts.
+                        KeyEventType.KeyDown -> if (pauseDownAt == 0L) {
+                            pauseDownAt = System.currentTimeMillis()
+                            pausedBeforeDown = paused
+                            paused = true
+                        }
+                        KeyEventType.KeyUp -> if (pauseDownAt != 0L) {
+                            val tap = System.currentTimeMillis() - pauseDownAt < PAUSE_HOLD_MS
+                            paused = if (tap) !pausedBeforeDown else pausedBeforeDown
+                            pauseDownAt = 0L
+                        }
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val rtl = mode == ReadingMode.PAGED_RTL
                 val step = when (e.key) {
@@ -276,7 +306,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             mode == ReadingMode.WEBTOON -> WebtoonReader(
                 loader, translator, pages, current, turns,
                 hasNext = hasNext,
-                autoScroll = autoScroll,
+                autoScroll = autoScroll && !paused,
                 speed = speed,
                 onAutoEnd = { autoScroll = false },
                 onPage = { current = it },
@@ -332,10 +362,13 @@ fun ReaderScreen(screen: Screen.Reader) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
                 shape = MaterialTheme.shapes.large,
-                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+                // Sits above the translation bar, which is centred at the bottom.
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = if (translator == null) 16.dp else if (menu) 148.dp else 76.dp),
             ) {
                 Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Auto-scroll", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    Text(if (paused) "Paused" else "Auto-scroll", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    TextButton({ paused = !paused }) { Text((if (paused) "Go on" else "Pause") + " (${keyName(pauseKey)})") }
                     TextButton({ changeSpeed(-1) }, enabled = speed > AUTO_SCROLL_SPEEDS.first()) { Text("−", style = MaterialTheme.typography.titleLarge) }
                     Text(speedLabel(speed), style = MaterialTheme.typography.labelLarge)
                     TextButton({ changeSpeed(1) }, enabled = speed < AUTO_SCROLL_SPEEDS.last()) { Text("+", style = MaterialTheme.typography.titleLarge) }

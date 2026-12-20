@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,10 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -113,16 +117,73 @@ fun chosenLanguages(pref: String): Set<String> = pref.split(',').map(String::tri
 fun languageShown(lang: String, chosen: Set<String>): Boolean =
     chosen.isEmpty() || lang in MULTI || lang in chosen || lang.substringBefore('-') in chosen
 
+/** The chip that opens [LanguageRowDialog]. */
+private fun androidx.compose.foundation.lazy.LazyListScope.editLanguagesChip(onClick: () -> Unit) = item {
+    AssistChip(onClick, label = { Text("Edit") }, leadingIcon = { Icon(Icons.Default.Edit, "Edit languages") })
+}
+
+/** Picks the languages the language rows offer (Settings.barLangs). None picked offers them all. */
+@Composable
+private fun LanguageRowDialog(onDismiss: () -> Unit) {
+    val installed by Rawi.extensions.installed.collectAsState()
+    val repos by Rawi.extensions.repos.collectAsState()
+    val languages = (installed.flatMap { ext -> ext.sources.map { it.lang } } + repos.flatMap { it.extensions }.map { it.lang })
+        .filter { it !in MULTI }.distinct().sortedBy { languageName(it).lowercase() }
+    var picked by remember { mutableStateOf(chosenLanguages(Rawi.settings.barLangs.get())) }
+    fun save(langs: Set<String>) {
+        Rawi.settings.barLangs.set(langs.joinToString(","))
+        onDismiss()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Languages to show") },
+        text = {
+            Column {
+                Text(
+                    "Only these languages appear in the language rows. Pick none to show every language.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val state = rememberLazyListState()
+                ScrollBox(state, Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
+                    LazyColumn(state = state) {
+                        items(languages, key = { it }) { code ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { picked = if (code in picked) picked - code else picked + code },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(code in picked, null)
+                                Text(languageName(code))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ save(picked) }) { Text("Save") } },
+        dismissButton = {
+            Row {
+                TextButton({ save(emptySet()) }) { Text("Show all") }
+                TextButton(onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
 @Composable
 private fun LanguageChips(languages: List<String>, chosen: Set<String>) {
+    val barPref by Rawi.settings.barLangs.state.collectAsState()
+    val bar = chosenLanguages(barPref)
+    var editing by remember { mutableStateOf(false) }
     SideRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         spacing = 8.dp,
     ) {
+        editLanguagesChip { editing = true }
         item {
             FilterChip(chosen.isEmpty(), { Rawi.settings.sourceLangs.set("") }, label = { Text("All languages") })
         }
-        items(languages, key = { it }) { code ->
+        // A picked language stays so it can be turned off.
+        items(languages.filter { it in chosen || languageShown(it, bar) }, key = { it }) { code ->
             val on = code in chosen
             FilterChip(
                 on,
@@ -134,6 +195,7 @@ private fun LanguageChips(languages: List<String>, chosen: Set<String>) {
             )
         }
     }
+    if (editing) LanguageRowDialog { editing = false }
 }
 
 @Composable
@@ -292,6 +354,9 @@ private fun ExtensionsTab() {
     var lang by rememberSaveable { mutableStateOf<String?>(null) }
     val langPref by Rawi.settings.sourceLangs.state.collectAsState()
     val chosen = chosenLanguages(langPref)
+    val barPref by Rawi.settings.barLangs.state.collectAsState()
+    val bar = chosenLanguages(barPref)
+    var editingLanguages by remember { mutableStateOf(false) }
     var showNsfw by rememberSaveable { mutableStateOf(false) }
     var addingRepo by remember { mutableStateOf(false) }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
@@ -402,8 +467,9 @@ private fun ExtensionsTab() {
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         spacing = 8.dp,
                     ) {
+                        editLanguagesChip { editingLanguages = true }
                         item { FilterChip(lang == null, { lang = null }, label = { Text(if (chosen.isEmpty()) "All" else "My languages") }) }
-                        items(languages) { code ->
+                        items(languages.filter { it == lang || languageShown(it, bar) }) { code ->
                             FilterChip(lang == code, { lang = if (lang == code) null else code }, label = { Text(languageName(code)) })
                         }
                         item { FilterChip(showNsfw, { showNsfw = !showNsfw }, label = { Text("Show 18+") }) }
@@ -417,6 +483,7 @@ private fun ExtensionsTab() {
     }
 
     if (addingRepo) AddRepoDialog(onDismiss = { addingRepo = false })
+    if (editingLanguages) LanguageRowDialog { editingLanguages = false }
     removing?.let { UninstallDialog(it) { removing = null } }
     error?.let { msg ->
         AlertDialog(
