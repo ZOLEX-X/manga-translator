@@ -5,6 +5,7 @@ import android.util.DisplayMetrics
 
 open class Resources {
     open val displayMetrics: DisplayMetrics = DisplayMetrics()
+    open val configuration: Configuration = Configuration()
 
     companion object {
         private val system = Resources()

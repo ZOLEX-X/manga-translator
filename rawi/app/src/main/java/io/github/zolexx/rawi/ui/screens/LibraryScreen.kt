@@ -50,6 +50,8 @@ import io.github.zolexx.rawi.ui.Screen
 import io.github.zolexx.rawi.ui.checkForNewChapters
 import io.github.zolexx.rawi.ui.rawiMark
 import io.github.zolexx.rawi.ui.unlockHiddenLists
+import io.github.zolexx.rawi.ui.ScrollBox
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,22 +130,26 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                 )
                 return@Column
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(shown, key = { it.key }) { manga ->
-                    val source = installed.let { Rawi.extensions.source(manga.sourceId) }
-                    MangaCard(
-                        manga.title,
-                        manga.thumbnailUrl,
-                        source,
-                        subtitle = Rawi.library.progress(manga)?.chapterName ?: source?.name ?: "Source not installed",
-                        modifier = Modifier.combinedClickable(onLongClick = { picking = manga }) { nav.push(Screen.Manga(manga)) },
-                        badge = Rawi.library.unread(manga)?.takeIf { it > 0 }?.toString(),
-                    )
+            val libraryGrid = rememberLazyGridState()
+            ScrollBox(libraryGrid) {
+                LazyVerticalGrid(
+                    state = libraryGrid,
+                    columns = GridCells.Adaptive(110.dp),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(shown, key = { it.key }) { manga ->
+                        val source = installed.let { Rawi.extensions.source(manga.sourceId) }
+                        MangaCard(
+                            manga.title,
+                            manga.thumbnailUrl,
+                            source,
+                            subtitle = Rawi.library.progress(manga)?.chapterName ?: source?.name ?: "Source not installed",
+                            modifier = Modifier.combinedClickable(onLongClick = { picking = manga }) { nav.push(Screen.Manga(manga)) },
+                            badge = Rawi.library.unread(manga)?.takeIf { it > 0 }?.toString(),
+                        )
+                    }
                 }
             }
         }

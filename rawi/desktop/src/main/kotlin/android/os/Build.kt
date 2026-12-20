@@ -7,6 +7,7 @@ object Build {
     @JvmField val BRAND: String = "Rawi"
     @JvmField val DEVICE: String = "desktop"
     @JvmField val PRODUCT: String = "desktop"
+    @JvmField val FINGERPRINT: String = "rawi/desktop/desktop:14/desktop/1:user/release-keys"
 
     object VERSION {
         @JvmField val SDK_INT: Int = 34

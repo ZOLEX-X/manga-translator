@@ -48,6 +48,12 @@ class Pref<T>(
     }
 }
 
+/** Interface sizes offered in Settings and stepped through with Ctrl + and Ctrl -. */
+val UI_SCALES = listOf(0.8f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
+
+/** Auto-scroll speeds, in screen points per second; 80 is shown as 1×. */
+val AUTO_SCROLL_SPEEDS = listOf(20f, 40f, 60f, 80f, 100f, 120f, 160f, 240f, 320f)
+
 const val ANILIST_CLIENT_ID = ""
 const val MAL_CLIENT_ID = ""
 
@@ -60,6 +66,9 @@ class Settings(context: Context) {
     private fun bool(key: String, default: Boolean) =
         Pref({ prefs.getBoolean(key, default) }, { prefs.edit().putBoolean(key, it).apply() })
 
+    private fun float(key: String, default: Float) =
+        Pref({ prefs.getFloat(key, default) }, { prefs.edit().putFloat(key, it).apply() })
+
     private inline fun <reified E : Enum<E>> enum(key: String, default: E) = Pref(
         { runCatching { enumValueOf<E>(prefs.getString(key, default.name)!!) }.getOrDefault(default) },
         { prefs.edit().putString(key, it.name).apply() },
@@ -69,9 +78,11 @@ class Settings(context: Context) {
     val themeMode = enum("theme_mode", ThemeMode.SYSTEM)
     val pureBlack = bool("pure_black", false)
     val textSize = enum("text_size", TextSize.NORMAL)
+    val uiScale = float("ui_scale", 1f)
 
     val readingMode = enum("reading_mode", ReadingMode.WEBTOON)
     val pageWidth = enum("page_width", PageWidth.MEDIUM)
+    val autoScrollSpeed = float("auto_scroll_speed", 80f)
 
     /** Source languages shown in Browse, comma separated; empty shows every language. */
     val sourceLangs = string("source_langs", "en,ar")

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,6 +63,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
+import io.github.zolexx.rawi.ui.ScrollBox
+import io.github.zolexx.rawi.ui.SideRow
 
 /** One source's answer to a search across every source. */
 private class SourceResult(val source: Source, val pinned: Boolean) {
@@ -130,48 +131,50 @@ fun GlobalSearchScreen(initial: String) {
             .filter { !onlyFound || !it.done || !it.mangas.isNullOrEmpty() }
             // Pinned first, then sources that found something, then ones still searching.
             .sortedWith(compareBy({ !it.pinned }, { if (!it.mangas.isNullOrEmpty()) 0 else if (!it.done) 1 else 2 }))
-        LazyColumn(state = listState, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
-            item {
-                Column(Modifier.padding(horizontal = 12.dp)) {
-                    OutlinedTextField(
-                        field, { field = it },
-                        Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(focus),
-                        placeholder = { Text("Title of a manga, manhwa or manhua") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { query = field.trim() }),
-                    )
-                    if (results.isNotEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(onlyFound, { onlyFound = !onlyFound }, label = { Text("Only sources with results") })
-                            Text(
-                                "$done of ${results.size} searched",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (done < results.size) {
-                            LinearProgressIndicator(
-                                progress = { done.toFloat() / results.size },
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                            )
+        ScrollBox(listState) {
+            LazyColumn(state = listState, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
+                item {
+                    Column(Modifier.padding(horizontal = 12.dp)) {
+                        OutlinedTextField(
+                            field, { field = it },
+                            Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(focus),
+                            placeholder = { Text("Title of a manga, manhwa or manhua") },
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { query = field.trim() }),
+                        )
+                        if (results.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(onlyFound, { onlyFound = !onlyFound }, label = { Text("Only sources with results") })
+                                Text(
+                                    "$done of ${results.size} searched",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (done < results.size) {
+                                LinearProgressIndicator(
+                                    progress = { done.toFloat() / results.size },
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                )
+                            }
                         }
                     }
                 }
-            }
-            if (searched != null && results.isEmpty()) {
-                item {
-                    Text(
-                        "No sources to search. Install a source in Browse, or pick more languages there.",
-                        Modifier.padding(16.dp),
-                    )
+                if (searched != null && results.isEmpty()) {
+                    item {
+                        Text(
+                            "No sources to search. Install a source in Browse, or pick more languages there.",
+                            Modifier.padding(16.dp),
+                        )
+                    }
                 }
+                if (results.isNotEmpty() && done == results.size && shown.isEmpty()) {
+                    item { Text("No source found \"$query\".", Modifier.padding(16.dp)) }
+                }
+                items(shown, key = { it.source.id }) { result -> SourceRow(result, query) }
             }
-            if (results.isNotEmpty() && done == results.size && shown.isEmpty()) {
-                item { Text("No source found \"$query\".", Modifier.padding(16.dp)) }
-            }
-            items(shown, key = { it.source.id }) { result -> SourceRow(result, query) }
         }
     }
 }
@@ -209,7 +212,7 @@ private fun SourceRow(result: SourceResult, query: String) {
                 Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            else -> SideRow(contentPadding = PaddingValues(horizontal = 12.dp), spacing = 10.dp) {
                 items(mangas, key = { it.url }) { manga ->
                     MangaCard(
                         manga.title, manga.thumbnail_url, source,

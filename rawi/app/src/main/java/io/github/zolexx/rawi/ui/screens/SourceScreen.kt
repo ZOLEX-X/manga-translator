@@ -56,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.zolexx.rawi.ui.ScrollBox
 
 private enum class Listing { POPULAR, LATEST, SEARCH }
 
@@ -139,58 +140,60 @@ fun SourceScreen(sourceId: Long, initialQuery: String? = null) {
             )
         },
     ) { padding ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(110.dp),
-            state = grid,
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = padding.calculateTopPadding(), bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    OutlinedTextField(
-                        query, { query = it },
-                        Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search ${source.name}") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) restart(Listing.SEARCH) }),
-                    )
-                    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(listing == Listing.POPULAR, { restart(Listing.POPULAR) }, label = { Text("Popular") })
-                        if (source.supportsLatest) {
-                            FilterChip(listing == Listing.LATEST, { restart(Listing.LATEST) }, label = { Text("Latest") })
-                        }
-                        if (listing == Listing.SEARCH) FilterChip(true, {}, label = { Text("Search") })
-                        FilterChip(
-                            false, { filtering = true },
-                            label = { Text("Filters") },
-                            leadingIcon = { Icon(FilterIcon, null, Modifier.size(18.dp)) },
+        ScrollBox(grid) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(110.dp),
+                state = grid,
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = padding.calculateTopPadding(), bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        OutlinedTextField(
+                            query, { query = it },
+                            Modifier.fillMaxWidth(),
+                            placeholder = { Text("Search ${source.name}") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) restart(Listing.SEARCH) }),
                         )
+                        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(listing == Listing.POPULAR, { restart(Listing.POPULAR) }, label = { Text("Popular") })
+                            if (source.supportsLatest) {
+                                FilterChip(listing == Listing.LATEST, { restart(Listing.LATEST) }, label = { Text("Latest") })
+                            }
+                            if (listing == Listing.SEARCH) FilterChip(true, {}, label = { Text("Search") })
+                            FilterChip(
+                                false, { filtering = true },
+                                label = { Text("Filters") },
+                                leadingIcon = { Icon(FilterIcon, null, Modifier.size(18.dp)) },
+                            )
+                        }
                     }
                 }
-            }
-            itemsIndexed(items, key = { _, m -> m.url }) { _, manga ->
-                MangaCard(
-                    manga.title, manga.thumbnail_url, source,
-                    modifier = Modifier.clickable {
-                        nav.push(Screen.Manga(MangaRef(source.id, manga.url, manga.title, manga.thumbnail_url)))
-                    },
-                )
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        loading -> CircularProgressIndicator()
-                        error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Couldn't load: $error")
-                            TextButton({ loadMore() }) { Text("Retry") }
-                            (source as? HttpSource)?.let { http ->
-                                Text("If the site shows a check page, open it in WebView, pass it, then retry.")
-                                TextButton({ nav.push(Screen.Web(http.baseUrl)) }) { Text("Open in WebView") }
+                itemsIndexed(items, key = { _, m -> m.url }) { _, manga ->
+                    MangaCard(
+                        manga.title, manga.thumbnail_url, source,
+                        modifier = Modifier.clickable {
+                            nav.push(Screen.Manga(MangaRef(source.id, manga.url, manga.title, manga.thumbnail_url)))
+                        },
+                    )
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            loading -> CircularProgressIndicator()
+                            error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Couldn't load: $error")
+                                TextButton({ loadMore() }) { Text("Retry") }
+                                (source as? HttpSource)?.let { http ->
+                                    Text("If the site shows a check page, open it in WebView, pass it, then retry.")
+                                    TextButton({ nav.push(Screen.Web(http.baseUrl)) }) { Text("Open in WebView") }
+                                }
                             }
+                            items.isEmpty() && !hasNext -> Text("Nothing found")
                         }
-                        items.isEmpty() && !hasNext -> Text("Nothing found")
                     }
                 }
             }

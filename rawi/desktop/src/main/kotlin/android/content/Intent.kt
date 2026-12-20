@@ -4,8 +4,9 @@ package android.content
 import android.net.Uri
 
 open class Intent() {
-    var action: String? = null
-    var data: Uri? = null
+    // Android's setters return the Intent, so these are functions rather than Kotlin properties.
+    private var action: String? = null
+    private var data: Uri? = null
     private val extras = HashMap<String, Any?>()
 
     constructor(action: String?) : this() {
@@ -16,6 +17,10 @@ open class Intent() {
         data = uri
     }
 
+    fun getAction(): String? = action
+    fun setAction(action: String?): Intent = apply { this.action = action }
+    fun getData(): Uri? = data
+    fun setData(data: Uri?): Intent = apply { this.data = data }
     fun addFlags(flags: Int): Intent = this
     fun setFlags(flags: Int): Intent = this
     fun putExtra(name: String, value: String?): Intent = apply { extras[name] = value }

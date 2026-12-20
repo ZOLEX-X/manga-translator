@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -68,6 +67,9 @@ import io.github.zolexx.rawi.ui.PinOutlineIcon
 import io.github.zolexx.rawi.ui.Screen
 import io.github.zolexx.rawi.ui.languageName
 import kotlinx.coroutines.launch
+import io.github.zolexx.rawi.ui.ScrollBox
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.zolexx.rawi.ui.SideRow
 
 private var lastBrowseTab = 0
 
@@ -113,9 +115,9 @@ fun languageShown(lang: String, chosen: Set<String>): Boolean =
 
 @Composable
 private fun LanguageChips(languages: List<String>, chosen: Set<String>) {
-    LazyRow(
+    SideRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        spacing = 8.dp,
     ) {
         item {
             FilterChip(chosen.isEmpty(), { Rawi.settings.sourceLangs.set("") }, label = { Text("All languages") })
@@ -164,71 +166,74 @@ private fun SourcesTab(openExtensions: () -> Unit) {
         )
         return
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item {
-            OutlinedTextField(
-                query, { query = it },
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
-                placeholder = { Text("Find a source") },
-                singleLine = true,
-            )
-        }
-        item { LanguageChips(languages, chosen) }
-        if (pinnedSources.isNotEmpty()) {
-            item(key = "h-pinned") { SectionTitle("Pinned") }
-            pinnedSources.forEach { (ext, source) ->
-                item(key = "pin-${source.id}") {
+    val sourcesList = rememberLazyListState()
+    ScrollBox(sourcesList) {
+        LazyColumn(state = sourcesList, contentPadding = PaddingValues(bottom = 16.dp)) {
+            item {
+                OutlinedTextField(
+                    query, { query = it },
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                    placeholder = { Text("Find a source") },
+                    singleLine = true,
+                )
+            }
+            item { LanguageChips(languages, chosen) }
+            if (pinnedSources.isNotEmpty()) {
+                item(key = "h-pinned") { SectionTitle("Pinned") }
+                pinnedSources.forEach { (ext, source) ->
+                    item(key = "pin-${source.id}") {
+                        ListItem(
+                            headlineContent = { Text(source.name) },
+                            supportingContent = { Text(languageName(source.lang)) },
+                            leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
+                            trailingContent = {
+                                IconButton({ togglePin(source.id, pinned) }) {
+                                    Icon(PinIcon, "Unpin", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            },
+                            modifier = Modifier.combinedClickable(onLongClick = { removing = ext }) { nav.push(Screen.Source(source.id)) },
+                        )
+                    }
+                }
+            }
+            var lastLang: String? = null
+            sources.forEach { (ext, source) ->
+                val lang = languageName(source.lang)
+                if (lang != lastLang) {
+                    lastLang = lang
+                    item(key = "h-$lang") { SectionTitle(lang) }
+                }
+                item(key = source.id) {
                     ListItem(
                         headlineContent = { Text(source.name) },
-                        supportingContent = { Text(languageName(source.lang)) },
                         leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
                         trailingContent = {
                             IconButton({ togglePin(source.id, pinned) }) {
-                                Icon(PinIcon, "Unpin", tint = MaterialTheme.colorScheme.primary)
+                                Icon(PinOutlineIcon, "Pin", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         },
                         modifier = Modifier.combinedClickable(onLongClick = { removing = ext }) { nav.push(Screen.Source(source.id)) },
                     )
                 }
             }
-        }
-        var lastLang: String? = null
-        sources.forEach { (ext, source) ->
-            val lang = languageName(source.lang)
-            if (lang != lastLang) {
-                lastLang = lang
-                item(key = "h-$lang") { SectionTitle(lang) }
+            if (sources.isEmpty() && pinnedSources.isEmpty() && all.isNotEmpty()) {
+                item {
+                    Text(
+                        "No sources in the picked languages. Tap a language above to show it.",
+                        Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            item(key = source.id) {
-                ListItem(
-                    headlineContent = { Text(source.name) },
-                    leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
-                    trailingContent = {
-                        IconButton({ togglePin(source.id, pinned) }) {
-                            Icon(PinOutlineIcon, "Pin", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    modifier = Modifier.combinedClickable(onLongClick = { removing = ext }) { nav.push(Screen.Source(source.id)) },
-                )
-            }
-        }
-        if (sources.isEmpty() && pinnedSources.isEmpty() && all.isNotEmpty()) {
-            item {
-                Text(
-                    "No sources in the picked languages. Tap a language above to show it.",
-                    Modifier.padding(16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (all.isNotEmpty()) {
-            item {
-                Text(
-                    "Long-press a source to uninstall it.",
-                    Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (all.isNotEmpty()) {
+                item {
+                    Text(
+                        "Long-press a source to uninstall it.",
+                        Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -316,94 +321,97 @@ private fun ExtensionsTab() {
         }
     }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Repos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                IconButton(onClick = {
-                    refreshing = true
-                    scope.launch {
-                        Rawi.extensions.refreshRepos()
-                        Rawi.extensions.reload()
-                        refreshing = false
-                    }
-                }) {
-                    if (refreshing) CircularProgressIndicator(Modifier.size(20.dp)) else Icon(Icons.Default.Refresh, "Refresh")
-                }
-                FilledTonalButton(onClick = { addingRepo = true }) {
-                    Icon(Icons.Default.Add, null)
-                    Text("Add repo")
-                }
-            }
-        }
-        if (Rawi.extensions.repoUrls().isEmpty()) {
+    val extensionsList = rememberLazyListState()
+    ScrollBox(extensionsList) {
+        LazyColumn(state = extensionsList, contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
-                Text(
-                    "No repo yet. Tap Add repo and paste the link of a Tachiyomi or Mihon extension repo " +
-                        "(the link usually ends in index.min.json or index.pb).",
-                    Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        items(Rawi.extensions.repoUrls()) { url ->
-            val repo = repos.firstOrNull { it.url == url }
-            ListItem(
-                headlineContent = { Text(repo?.name ?: url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = {
-                    Text(
-                        repoErrors[url]?.let { "Couldn't load: $it" }
-                            ?: repo?.let { "${it.extensions.size} extensions" } ?: "Loading…",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                trailingContent = {
-                    IconButton(onClick = { Rawi.extensions.removeRepo(url) }) { Icon(Icons.Default.Delete, "Remove repo") }
-                },
-            )
-        }
-
-        if (installed.isNotEmpty()) {
-            item { SectionTitle("Installed") }
-            items(installed, key = { "i-" + it.pkg }) { ext ->
-                val update = repos.flatMap { it.extensions }.firstOrNull { it.pkg == ext.pkg && it.versionCode > ext.versionCode }
-                InstalledRow(ext, update, busy[ext.pkg] == true,
-                    onUpdate = { update?.let { u -> run(ext.pkg) { Rawi.extensions.install(u) } } },
-                    onUninstall = { removing = ext },
-                    onTrust = { run(ext.pkg) { Rawi.extensions.trust(ext) } },
-                )
-            }
-        }
-
-        if (repos.isNotEmpty()) {
-            item { SectionTitle("Available") }
-            item {
-                OutlinedTextField(
-                    query, { query = it },
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    placeholder = { Text("Search extensions") },
-                    singleLine = true,
-                )
-            }
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item { FilterChip(lang == null, { lang = null }, label = { Text(if (chosen.isEmpty()) "All" else "My languages") }) }
-                    items(languages) { code ->
-                        FilterChip(lang == code, { lang = if (lang == code) null else code }, label = { Text(languageName(code)) })
+                    Text("Repos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    IconButton(onClick = {
+                        refreshing = true
+                        scope.launch {
+                            Rawi.extensions.refreshRepos()
+                            Rawi.extensions.reload()
+                            refreshing = false
+                        }
+                    }) {
+                        if (refreshing) CircularProgressIndicator(Modifier.size(20.dp)) else Icon(Icons.Default.Refresh, "Refresh")
                     }
-                    item { FilterChip(showNsfw, { showNsfw = !showNsfw }, label = { Text("Show 18+") }) }
+                    FilledTonalButton(onClick = { addingRepo = true }) {
+                        Icon(Icons.Default.Add, null)
+                        Text("Add repo")
+                    }
                 }
             }
-            items(shown.filter { it.pkg !in installedByPkg }, key = { "a-" + it.repoUrl + it.pkg }) { ext ->
-                AvailableRow(ext, busy[ext.pkg] == true) { run(ext.pkg) { Rawi.extensions.install(ext) } }
+            if (Rawi.extensions.repoUrls().isEmpty()) {
+                item {
+                    Text(
+                        "No repo yet. Tap Add repo and paste the link of a Tachiyomi or Mihon extension repo " +
+                            "(the link usually ends in index.min.json or index.pb).",
+                        Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(Rawi.extensions.repoUrls()) { url ->
+                val repo = repos.firstOrNull { it.url == url }
+                ListItem(
+                    headlineContent = { Text(repo?.name ?: url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = {
+                        Text(
+                            repoErrors[url]?.let { "Couldn't load: $it" }
+                                ?: repo?.let { "${it.extensions.size} extensions" } ?: "Loading…",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    trailingContent = {
+                        IconButton(onClick = { Rawi.extensions.removeRepo(url) }) { Icon(Icons.Default.Delete, "Remove repo") }
+                    },
+                )
+            }
+
+            if (installed.isNotEmpty()) {
+                item { SectionTitle("Installed") }
+                items(installed, key = { "i-" + it.pkg }) { ext ->
+                    val update = repos.flatMap { it.extensions }.firstOrNull { it.pkg == ext.pkg && it.versionCode > ext.versionCode }
+                    InstalledRow(ext, update, busy[ext.pkg] == true,
+                        onUpdate = { update?.let { u -> run(ext.pkg) { Rawi.extensions.install(u) } } },
+                        onUninstall = { removing = ext },
+                        onTrust = { run(ext.pkg) { Rawi.extensions.trust(ext) } },
+                    )
+                }
+            }
+
+            if (repos.isNotEmpty()) {
+                item { SectionTitle("Available") }
+                item {
+                    OutlinedTextField(
+                        query, { query = it },
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        placeholder = { Text("Search extensions") },
+                        singleLine = true,
+                    )
+                }
+                item {
+                    SideRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        spacing = 8.dp,
+                    ) {
+                        item { FilterChip(lang == null, { lang = null }, label = { Text(if (chosen.isEmpty()) "All" else "My languages") }) }
+                        items(languages) { code ->
+                            FilterChip(lang == code, { lang = if (lang == code) null else code }, label = { Text(languageName(code)) })
+                        }
+                        item { FilterChip(showNsfw, { showNsfw = !showNsfw }, label = { Text("Show 18+") }) }
+                    }
+                }
+                items(shown.filter { it.pkg !in installedByPkg }, key = { "a-" + it.repoUrl + it.pkg }) { ext ->
+                    AvailableRow(ext, busy[ext.pkg] == true) { run(ext.pkg) { Rawi.extensions.install(ext) } }
+                }
             }
         }
     }

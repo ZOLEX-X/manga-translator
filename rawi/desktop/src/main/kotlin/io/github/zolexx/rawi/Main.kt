@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,7 @@ import androidx.compose.ui.window.rememberWindowState
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import io.github.zolexx.rawi.data.UI_SCALES
 import io.github.zolexx.rawi.ui.HistoryIcon
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.LocalScreenStore
@@ -84,6 +88,7 @@ fun main() {
             icon = remember { BitmapPainter(rawiMarkImage) },
             state = windowState,
             onPreviewKeyEvent = { e ->
+                if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && zoom(e.key)) return@Window true
                 // Esc or Alt+Left goes back, like a browser.
                 val back = e.type == KeyEventType.KeyDown && (e.key == Key.Escape || (e.isAltPressed && e.key == Key.DirectionLeft))
                 if (back && nav.stack.size > 1) nav.pop()
@@ -97,11 +102,31 @@ fun main() {
     }
 }
 
+/** Ctrl + and Ctrl - step through the interface sizes, Ctrl 0 resets, as in a browser. */
+private fun zoom(key: Key): Boolean {
+    val pref = Rawi.settings.uiScale
+    val now = pref.get()
+    val next = when (key) {
+        Key.Equals, Key.Plus, Key.NumPadAdd -> UI_SCALES.firstOrNull { it > now + 0.01f } ?: UI_SCALES.last()
+        Key.Minus, Key.NumPadSubtract -> UI_SCALES.lastOrNull { it < now - 0.01f } ?: UI_SCALES.first()
+        Key.Zero, Key.NumPad0 -> 1f
+        else -> return false
+    }
+    pref.set(next)
+    return true
+}
+
 @Composable
 private fun App(nav: Navigator) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { Toasts.messages.collect { snackbar.showSnackbar(it) } }
-    CompositionLocalProvider(LocalNav provides nav) {
+    // The default scroll bar is a faint gray that disappears on dark themes.
+    val bars = defaultScrollbarStyle().copy(
+        unhoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+        hoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        thickness = 10.dp,
+    )
+    CompositionLocalProvider(LocalNav provides nav, LocalScrollbarStyle provides bars) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box {
                 AnimatedContent(nav.stack.last(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { entry ->

@@ -129,8 +129,9 @@ fun RawiTheme(content: @Composable () -> Unit) {
     val palette by Rawi.settings.palette.state.collectAsState()
     val pureBlack by Rawi.settings.pureBlack.state.collectAsState()
     val textSize by Rawi.settings.textSize.state.collectAsState()
+    val uiScale by Rawi.settings.uiScale.state.collectAsState()
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textSize.scale)) {
+    CompositionLocalProvider(LocalDensity provides Density(density.density * uiScale, density.fontScale * textSize.scale)) {
         MaterialTheme(colorScheme = palette.scheme(isDark(), pureBlack), content = content)
     }
 }

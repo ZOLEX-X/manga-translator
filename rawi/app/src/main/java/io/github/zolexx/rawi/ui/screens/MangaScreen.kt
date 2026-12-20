@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +78,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
+import io.github.zolexx.rawi.ui.ScrollBox
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.zolexx.rawi.ui.SideRow
 
 private fun SManga.isUrlSet() = runCatching { url }.getOrNull()?.isNotEmpty() == true
 
@@ -193,166 +195,169 @@ fun MangaScreen(ref: MangaRef) {
             )
         },
     ) { padding ->
-        LazyColumn(contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
-            item {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Cover(current.thumbnailUrl, source, Modifier.width(110.dp).height(165.dp).clip(RoundedCornerShape(12.dp)))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(current.title, style = MaterialTheme.typography.titleLarge)
-                        details?.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        Text(
-                            source.name + (details?.let { " · " + statusText(it.status) } ?: ""),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            item {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({
-                        Rawi.library.toggle(current)
-                        // Adding asks which lists it goes in, as long as there are lists.
-                        if (!saved && Rawi.library.lists.isNotEmpty()) pickingLists = true
-                    }) {
-                        Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (saved) "In library" else "Add to library")
-                    }
-                    if (saved) {
-                        FilledTonalIconButton({ pickingLists = true }) { Icon(Icons.AutoMirrored.Filled.List, "Lists") }
-                    }
-                    val list = chapters
-                    if (!list.isNullOrEmpty()) {
-                        val resumeIndex = progress?.let { p -> list.indexOfFirst { it.url == p.chapterUrl } }?.takeIf { it >= 0 }
-                        Button({ if (resumeIndex != null) open(resumeIndex, progress.page) else open(list.lastIndex) }) {
-                            Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (resumeIndex != null) "Resume" else "Start reading")
-                        }
-                    }
-                }
-            }
-            downloading?.takeIf { it.task.manga.key == ref.key }?.let { p ->
+        val mangaList = rememberLazyListState()
+        ScrollBox(mangaList) {
+            LazyColumn(state = mangaList, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
                 item {
-                    Card(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
+                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Cover(current.thumbnailUrl, source, Modifier.width(110.dp).height(165.dp).clip(RoundedCornerShape(12.dp)))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(current.title, style = MaterialTheme.typography.titleLarge)
+                            details?.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                             Text(
-                                "Downloading ${p.task.chapterName}" + if (queuedHere.size > 1) " · ${queuedHere.size - 1} more after it" else "",
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            Text(p.text, style = MaterialTheme.typography.bodySmall)
-                            LinearProgressIndicator(
-                                progress = { p.fraction },
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                source.name + (details?.let { " · " + statusText(it.status) } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
-            }
-            offlineNote?.let { note ->
-                item { Text(note, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
-            }
-            details?.description?.takeIf { it.isNotBlank() }?.let { description ->
                 item {
-                    Text(
-                        description,
-                        Modifier.padding(16.dp).clickable { expanded = !expanded },
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (expanded) Int.MAX_VALUE else 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            details?.genre?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.takeIf { it.isNotEmpty() }?.let { genres ->
-                item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(genres) { AssistChip({}, label = { Text(it) }) }
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton({
+                            Rawi.library.toggle(current)
+                            // Adding asks which lists it goes in, as long as there are lists.
+                            if (!saved && Rawi.library.lists.isNotEmpty()) pickingLists = true
+                        }) {
+                            Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (saved) "In library" else "Add to library")
+                        }
+                        if (saved) {
+                            FilledTonalIconButton({ pickingLists = true }) { Icon(Icons.AutoMirrored.Filled.List, "Lists") }
+                        }
+                        val list = chapters
+                        if (!list.isNullOrEmpty()) {
+                            val resumeIndex = progress?.let { p -> list.indexOfFirst { it.url == p.chapterUrl } }?.takeIf { it >= 0 }
+                            Button({ if (resumeIndex != null) open(resumeIndex, progress.page) else open(list.lastIndex) }) {
+                                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (resumeIndex != null) "Resume" else "Start reading")
+                            }
+                        }
                     }
                 }
-            }
-            val list = chapters
-            when {
-                error != null -> item {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Couldn't load: $error")
-                        TextButton({ attempt++ }) { Text("Retry") }
-                    }
-                }
-                list == null -> item {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                    }
-                }
-                else -> {
+                downloading?.takeIf { it.task.manga.key == ref.key }?.let { p ->
                     item {
-                        val unread = list.count { it.url !in read }
+                        Card(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(
+                                    "Downloading ${p.task.chapterName}" + if (queuedHere.size > 1) " · ${queuedHere.size - 1} more after it" else "",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Text(p.text, style = MaterialTheme.typography.bodySmall)
+                                LinearProgressIndicator(
+                                    progress = { p.fraction },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                offlineNote?.let { note ->
+                    item { Text(note, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
+                }
+                details?.description?.takeIf { it.isNotBlank() }?.let { description ->
+                    item {
                         Text(
-                            "${list.size} chapters" + if (unread in 1 until list.size) " · $unread unread" else "",
-                            Modifier.padding(start = 16.dp, top = 16.dp),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            description,
+                            Modifier.padding(16.dp).clickable { expanded = !expanded },
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (expanded) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    itemsIndexed(list, key = { i, c -> c.url + i }) { i, chapter ->
-                        val isRead = chapter.url in read
-                        Box {
-                            ListItem(
-                                headlineContent = { Text(chapter.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = {
-                                    val parts = listOfNotNull(
-                                        if (isRead) "Read" else null,
-                                        chapter.date_upload.takeIf { it > 0 }?.let { DateFormat.getDateInstance().format(Date(it)) },
-                                        chapter.scanlator?.takeIf { it.isNotBlank() },
-                                        if (progress?.chapterUrl == chapter.url && !isRead) "Page ${progress.page + 1}" else null,
-                                    )
-                                    if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
-                                },
-                                trailingContent = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (isRead) Icon(Icons.Default.CheckCircle, "Read", tint = MaterialTheme.colorScheme.primary)
-                                        DownloadButton(current, chapter, downloaded, queueKeys, downloading)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .alpha(if (isRead) 0.55f else 1f)
-                                    .combinedClickable(onLongClick = { chapterMenu = i }) { open(i) },
+                }
+                details?.genre?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.takeIf { it.isNotEmpty() }?.let { genres ->
+                    item {
+                        SideRow(contentPadding = PaddingValues(horizontal = 16.dp), spacing = 6.dp) {
+                            items(genres) { AssistChip({}, label = { Text(it) }) }
+                        }
+                    }
+                }
+                val list = chapters
+                when {
+                    error != null -> item {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Couldn't load: $error")
+                            TextButton({ attempt++ }) { Text("Retry") }
+                        }
+                    }
+                    list == null -> item {
+                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    else -> {
+                        item {
+                            val unread = list.count { it.url !in read }
+                            Text(
+                                "${list.size} chapters" + if (unread in 1 until list.size) " · $unread unread" else "",
+                                Modifier.padding(start = 16.dp, top = 16.dp),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
                             )
-                            DropdownMenu(chapterMenu == i, { chapterMenu = null }) {
-                                DropdownMenuItem(
-                                    text = { Text(if (isRead) "Mark as unread" else "Mark as read") },
-                                    onClick = {
-                                        Rawi.library.markRead(ref, listOf(chapter.url), !isRead)
-                                        chapterMenu = null
+                        }
+                        itemsIndexed(list, key = { i, c -> c.url + i }) { i, chapter ->
+                            val isRead = chapter.url in read
+                            Box {
+                                ListItem(
+                                    headlineContent = { Text(chapter.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = {
+                                        val parts = listOfNotNull(
+                                            if (isRead) "Read" else null,
+                                            chapter.date_upload.takeIf { it > 0 }?.let { DateFormat.getDateInstance().format(Date(it)) },
+                                            chapter.scanlator?.takeIf { it.isNotBlank() },
+                                            if (progress?.chapterUrl == chapter.url && !isRead) "Page ${progress.page + 1}" else null,
+                                        )
+                                        if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
                                     },
-                                )
-                                // Sources list chapters newest first, so older ones come after this one.
-                                DropdownMenuItem(
-                                    text = { Text("Mark this and older as read") },
-                                    onClick = {
-                                        Rawi.library.markRead(ref, list.drop(i).map { it.url }, true)
-                                        chapterMenu = null
+                                    trailingContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (isRead) Icon(Icons.Default.CheckCircle, "Read", tint = MaterialTheme.colorScheme.primary)
+                                            DownloadButton(current, chapter, downloaded, queueKeys, downloading)
+                                        }
                                     },
+                                    modifier = Modifier
+                                        .alpha(if (isRead) 0.55f else 1f)
+                                        .combinedClickable(onLongClick = { chapterMenu = i }) { open(i) },
                                 )
-                                if ("${ref.key}|${chapter.url}" in downloaded) {
+                                DropdownMenu(chapterMenu == i, { chapterMenu = null }) {
                                     DropdownMenuItem(
-                                        text = { Text("Delete download") },
+                                        text = { Text(if (isRead) "Mark as unread" else "Mark as read") },
                                         onClick = {
-                                            Rawi.downloads.delete(ref, chapter.url)
+                                            Rawi.library.markRead(ref, listOf(chapter.url), !isRead)
+                                            chapterMenu = null
+                                        },
+                                    )
+                                    // Sources list chapters newest first, so older ones come after this one.
+                                    DropdownMenuItem(
+                                        text = { Text("Mark this and older as read") },
+                                        onClick = {
+                                            Rawi.library.markRead(ref, list.drop(i).map { it.url }, true)
+                                            chapterMenu = null
+                                        },
+                                    )
+                                    if ("${ref.key}|${chapter.url}" in downloaded) {
+                                        DropdownMenuItem(
+                                            text = { Text("Delete download") },
+                                            onClick = {
+                                                Rawi.downloads.delete(ref, chapter.url)
+                                                chapterMenu = null
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Mark this and newer as unread") },
+                                        onClick = {
+                                            Rawi.library.markRead(ref, list.take(i + 1).map { it.url }, false)
                                             chapterMenu = null
                                         },
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("Mark this and newer as unread") },
-                                    onClick = {
-                                        Rawi.library.markRead(ref, list.take(i + 1).map { it.url }, false)
-                                        chapterMenu = null
-                                    },
-                                )
                             }
                         }
                     }

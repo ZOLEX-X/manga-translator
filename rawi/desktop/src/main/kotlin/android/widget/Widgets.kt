@@ -21,6 +21,11 @@ open class EditText(context: Context?) : TextView(context) {
 
 open class Button(context: Context?) : TextView(context)
 
+open class FrameLayout(context: Context?) : android.view.ViewGroup(context) {
+    open class LayoutParams @JvmOverloads constructor(width: Int, height: Int, @JvmField var gravity: Int = -1) :
+        android.view.ViewGroup.LayoutParams(width, height)
+}
+
 class Toast private constructor(private val text: CharSequence?) {
     fun show() {
         io.github.zolexx.rawi.ui.Toasts.show(text?.toString().orEmpty())

@@ -52,6 +52,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import io.github.zolexx.rawi.ui.ScrollBox
+import androidx.compose.foundation.lazy.rememberLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,37 +83,40 @@ fun HistoryScreen() {
         }
         val zone = ZoneId.systemDefault()
         val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-        LazyColumn(contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp)) {
-            item { StatsCard() }
-            entries.groupBy { Instant.ofEpochMilli(it.progress.at).atZone(zone).toLocalDate() }.forEach { (day, list) ->
-                item(key = "day $day") {
-                    Text(
-                        dayLabel(day),
-                        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                items(list, key = { it.manga.key }) { entry ->
-                    val source = installed.let { Rawi.extensions.source(entry.manga.sourceId) }
-                    val at = Instant.ofEpochMilli(entry.progress.at).atZone(zone)
-                    ListItem(
-                        leadingContent = {
-                            Cover(entry.manga.thumbnailUrl, source, Modifier.width(52.dp).height(74.dp).clip(RoundedCornerShape(8.dp)))
-                        },
-                        headlineContent = { Text(entry.manga.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Text(
-                                "${entry.progress.chapterName} · page ${entry.progress.page + 1} · ${time.format(at)}",
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        trailingContent = {
-                            IconButton({ Rawi.library.removeHistory(entry.manga) }) { Icon(Icons.Default.Close, "Remove from history") }
-                        },
-                        modifier = Modifier.clickable { nav.push(Screen.Manga(entry.manga)) },
-                    )
+        val historyList = rememberLazyListState()
+        ScrollBox(historyList) {
+            LazyColumn(state = historyList, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp)) {
+                item { StatsCard() }
+                entries.groupBy { Instant.ofEpochMilli(it.progress.at).atZone(zone).toLocalDate() }.forEach { (day, list) ->
+                    item(key = "day $day") {
+                        Text(
+                            dayLabel(day),
+                            Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    items(list, key = { it.manga.key }) { entry ->
+                        val source = installed.let { Rawi.extensions.source(entry.manga.sourceId) }
+                        val at = Instant.ofEpochMilli(entry.progress.at).atZone(zone)
+                        ListItem(
+                            leadingContent = {
+                                Cover(entry.manga.thumbnailUrl, source, Modifier.width(52.dp).height(74.dp).clip(RoundedCornerShape(8.dp)))
+                            },
+                            headlineContent = { Text(entry.manga.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = {
+                                Text(
+                                    "${entry.progress.chapterName} · page ${entry.progress.page + 1} · ${time.format(at)}",
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailingContent = {
+                                IconButton({ Rawi.library.removeHistory(entry.manga) }) { Icon(Icons.Default.Close, "Remove from history") }
+                            },
+                            modifier = Modifier.clickable { nav.push(Screen.Manga(entry.manga)) },
+                        )
+                    }
                 }
             }
         }

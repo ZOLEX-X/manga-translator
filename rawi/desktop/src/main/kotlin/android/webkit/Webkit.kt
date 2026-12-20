@@ -111,7 +111,16 @@ interface WebResourceRequest {
     fun isForMainFrame(): Boolean
 }
 
-open class WebResourceResponse(var mimeType: String?, var encoding: String?, var data: java.io.InputStream?)
+open class WebResourceResponse(var mimeType: String?, var encoding: String?, var data: java.io.InputStream?) {
+    constructor(
+        mimeType: String?,
+        encoding: String?,
+        statusCode: Int,
+        reasonPhrase: String,
+        responseHeaders: Map<String, String>?,
+        data: java.io.InputStream?,
+    ) : this(mimeType, encoding, data)
+}
 
 abstract class WebResourceError {
     abstract val errorCode: Int

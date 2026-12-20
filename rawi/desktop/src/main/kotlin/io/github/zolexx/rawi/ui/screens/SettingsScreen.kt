@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,8 +67,16 @@ import io.github.zolexx.rawi.ui.theme.isDark
 import io.github.zolexx.rawi.ui.theme.scheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.zolexx.rawi.ui.ScrollBox
+import io.github.zolexx.rawi.data.UI_SCALES
+import io.github.zolexx.rawi.data.AUTO_SCROLL_SPEEDS
+import kotlin.math.roundToInt
 
-const val DESKTOP_VERSION = "0.2"
+const val DESKTOP_VERSION = "0.3"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -81,7 +87,7 @@ private val TranslateEngine.desktopNote: String
         else -> "Fast. No key needed."
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
     val s = Rawi.settings
@@ -92,101 +98,114 @@ fun SettingsScreen() {
     val provider by s.aiProvider.state.collectAsState()
     val dark = isDark()
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
-        LazyColumn(Modifier.widthIn(max = 900.dp), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp)) {
-            item { Header("Look") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(Palette.entries) { p -> ThemeSwatch(p, p == palette, dark) { s.palette.set(p) } }
-                }
-            }
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
-                    ThemeMode.entries.forEachIndexed { i, m ->
-                        SegmentedButton(mode == m, { s.themeMode.set(m) }, SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) { Text(m.label) }
+        val list = rememberLazyListState()
+        ScrollBox(list, Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.widthIn(max = 900.dp), state = list, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp)) {
+                item { Header("Look") }
+                item {
+                    ChoiceRow("Interface size", s.uiScale, UI_SCALES, note = { if (it == 1f) "Windows' own size" else "" }) {
+                        "${(it * 100).roundToInt()}%"
                     }
                 }
-            }
-            item { SwitchRow("Pure black dark theme", "For OLED screens", pureBlack) { s.pureBlack.set(it) } }
-            item { ChoiceRow("Text size", s.textSize, TextSize.entries) { it.label } }
-
-            item { Header("Reading") }
-            item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
-            item { ChoiceRow("Webtoon page width", s.pageWidth, PageWidth.entries) { it.label } }
-            item {
-                Text(
-                    "In the reader: arrow keys, Page Up/Down or Space turn pages, F11 or F goes full screen, Esc goes back.",
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            item { Header("Translation") }
-            item {
-                val on by s.translateOn.state.collectAsState()
-                SwitchRow("Translate pages", "Translate each chapter as you read. Also in the reader's top bar, or press T.", on) {
-                    s.translateOn.set(it)
+                item { Hint("Ctrl + and Ctrl - change it anywhere in the app; Ctrl 0 goes back to 100%.") }
+                item {
+                    // Wraps onto more lines instead of scrolling sideways, which a mouse can't do.
+                    FlowRow(
+                        Modifier.padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Palette.entries.forEach { p -> ThemeSwatch(p, p == palette, dark) { s.palette.set(p) } }
+                    }
                 }
-            }
-            item { ChoiceRow("Translate into", s.translateTarget, TranslateTarget.entries) { it.label } }
-            item { ChoiceRow("Comic language", s.translateSource, TranslateSource.entries) { it.label } }
-            item { ChoiceRow("Translator", s.translateEngine, DESKTOP_ENGINES, { it.desktopNote }) { it.label } }
-            item { ChoiceRow("Bubble font", s.bubbleFont, BubbleFont.entries) { it.label } }
-            if (engine == TranslateEngine.AI) {
-                item { ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label } }
-                item { TextRow("API key for ${provider.label}", s.aiKey(provider), hint = "Kept only on this PC", secret = true) }
-                item { TextRow("Model", s.aiModel, hint = "Empty uses ${provider.defaultModel.ifBlank { "the service default" }}") }
-                if (provider == AiProvider.LOCAL || provider == AiProvider.CUSTOM) {
+                item {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+                        ThemeMode.entries.forEachIndexed { i, m ->
+                            SegmentedButton(mode == m, { s.themeMode.set(m) }, SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) { Text(m.label) }
+                        }
+                    }
+                }
+                item { SwitchRow("Pure black dark theme", "For OLED screens", pureBlack) { s.pureBlack.set(it) } }
+                item { ChoiceRow("Text size", s.textSize, TextSize.entries) { it.label } }
+
+                item { Header("Reading") }
+                item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
+                item { ChoiceRow("Webtoon page width", s.pageWidth, PageWidth.entries) { it.label } }
+                item { ChoiceRow("Auto-scroll speed", s.autoScrollSpeed, AUTO_SCROLL_SPEEDS) { speedLabel(it) } }
+                item {
+                    Hint(
+                        "In the reader: arrow keys, Page Up/Down or Space turn pages, A starts or stops auto-scroll, " +
+                            "+ and - change its speed, F11 or F goes full screen, Esc goes back.",
+                    )
+                }
+
+                item { Header("Translation") }
+                item {
+                    val on by s.translateOn.state.collectAsState()
+                    SwitchRow("Translate pages", "Translate each chapter as you read. Also in the reader's top bar, or press T.", on) {
+                        s.translateOn.set(it)
+                    }
+                }
+                item { ChoiceRow("Translate into", s.translateTarget, TranslateTarget.entries) { it.label } }
+                item { ChoiceRow("Comic language", s.translateSource, TranslateSource.entries) { it.label } }
+                item { ChoiceRow("Translator", s.translateEngine, DESKTOP_ENGINES, { it.desktopNote }) { it.label } }
+                item { ChoiceRow("Bubble font", s.bubbleFont, BubbleFont.entries) { it.label } }
+                if (engine == TranslateEngine.AI) {
+                    item { ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label } }
+                    item { TextRow("API key for ${provider.label}", s.aiKey(provider), hint = "Kept only on this PC", secret = true) }
+                    item { TextRow("Model", s.aiModel, hint = "Empty uses ${provider.defaultModel.ifBlank { "the service default" }}") }
+                    if (provider == AiProvider.LOCAL || provider == AiProvider.CUSTOM) {
+                        item {
+                            TextRow(
+                                "Server address", s.aiUrl,
+                                hint = if (provider == AiProvider.LOCAL) "Empty uses http://localhost:11434/v1 (Ollama on this PC)" else "https://…/v1",
+                            )
+                        }
+                    }
                     item {
                         TextRow(
-                            "Server address", s.aiUrl,
-                            hint = if (provider == AiProvider.LOCAL) "Empty uses http://localhost:11434/v1 (Ollama on this PC)" else "https://…/v1",
+                            "Glossary", s.glossary,
+                            hint = "One per line: Name = translation. The AI also learns names per series.",
+                            singleLine = false,
                         )
                     }
                 }
                 item {
-                    TextRow(
-                        "Glossary", s.glossary,
-                        hint = "One per line: Name = translation. The AI also learns names per series.",
-                        singleLine = false,
+                    Text(
+                        "Rawi finds the text on each page on this PC with Tesseract, then the translator you pick translates it.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            item {
-                Text(
-                    "Rawi finds the text on each page on this PC with Tesseract, then the translator you pick translates it.",
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
 
-            item { Header("Downloads") }
-            item {
-                val translateDownloads by s.translateDownloads.state.collectAsState()
-                SwitchRow(
-                    "Save downloads translated",
-                    "Uses the translation settings above. Downloaded chapters then read offline with no waiting.",
-                    translateDownloads,
-                ) { s.translateDownloads.set(it) }
-            }
-            item { DownloadsRows() }
+                item { Header("Downloads") }
+                item {
+                    val translateDownloads by s.translateDownloads.state.collectAsState()
+                    SwitchRow(
+                        "Save downloads translated",
+                        "Uses the translation settings above. Downloaded chapters then read offline with no waiting.",
+                        translateDownloads,
+                    ) { s.translateDownloads.set(it) }
+                }
+                item { DownloadsRows() }
 
-            item { Header("About") }
-            item {
-                ListItem(
-                    headlineContent = { Text("Rawi for Windows $DESKTOP_VERSION") },
-                    supportingContent = {
-                        Text("Open source manga, manhwa and manhua reader with translation. Works with Tachiyomi and Mihon extensions.")
-                    },
-                )
-            }
-            item {
-                ListItem(
-                    headlineContent = { Text("Open Rawi's data folder") },
-                    supportingContent = { Text(dataDir.path) },
-                    modifier = Modifier.clickable { runCatching { java.awt.Desktop.getDesktop().open(dataDir.apply { mkdirs() }) } },
-                )
+                item { Header("About") }
+                item {
+                    ListItem(
+                        headlineContent = { Text("Rawi for Windows $DESKTOP_VERSION") },
+                        supportingContent = {
+                            Text("Open source manga, manhwa and manhua reader with translation. Works with Tachiyomi and Mihon extensions.")
+                        },
+                    )
+                }
+                item {
+                    ListItem(
+                        headlineContent = { Text("Open Rawi's data folder") },
+                        supportingContent = { Text(dataDir.path) },
+                        modifier = Modifier.clickable { runCatching { java.awt.Desktop.getDesktop().open(dataDir.apply { mkdirs() }) } },
+                    )
+                }
             }
         }
     }
@@ -228,6 +247,20 @@ private fun DownloadsRows() {
         )
     }
 }
+
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** An auto-scroll speed as a multiple of the default: "0.5×", "1×", "1.5×". */
+internal fun speedLabel(speed: Float): String =
+    String.format(java.util.Locale.ROOT, "%.2f", speed / 80f).trimEnd('0').trimEnd('.') + "×"
 
 @Composable
 private fun Header(text: String) {

@@ -1,9 +1,19 @@
 package io.github.zolexx.rawi.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import io.github.zolexx.rawi.R
 import io.github.zolexx.rawi.Rawi
@@ -26,3 +36,19 @@ fun unlockHiddenLists(context: Context) {
 }
 
 fun checkForNewChapters(context: Context) = UpdateWorker.checkNow(context)
+
+/** Holds a scrolling list. The PC build draws a scroll bar at its right edge; phones scroll by touch. */
+@Composable
+fun ScrollBox(state: LazyListState, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier) { content() }
+
+@Composable
+fun ScrollBox(state: LazyGridState, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier) { content() }
+
+/** A sideways list. The PC build adds a scroll bar under it and turns it with the mouse wheel. */
+@Composable
+fun SideRow(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    spacing: Dp = 8.dp,
+    content: LazyListScope.() -> Unit,
+) = LazyRow(modifier, contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(spacing), content = content)

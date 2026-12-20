@@ -108,6 +108,16 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.IRect
 import org.jetbrains.skia.Image
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.filled.PlayArrow
+import io.github.zolexx.rawi.data.AUTO_SCROLL_SPEEDS
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Reading time counts between page turns, up to this long, so a reader left open doesn't count. */
 private const val IDLE_CAP_MS = 120_000L
@@ -138,6 +148,12 @@ fun ReaderScreen(screen: Screen.Reader) {
     val turns = remember { MutableSharedFlow<Int>(extraBufferCapacity = 4) }
     val focus = remember { FocusRequester() }
     var fixing by remember { mutableStateOf<Int?>(null) }
+    var autoScroll by remember { mutableStateOf(false) }
+    val speed by Rawi.settings.autoScrollSpeed.state.collectAsState()
+    fun changeSpeed(step: Int) {
+        val i = AUTO_SCROLL_SPEEDS.indexOfFirst { it >= speed }.let { if (it < 0) AUTO_SCROLL_SPEEDS.lastIndex else it }
+        Rawi.settings.autoScrollSpeed.set(AUTO_SCROLL_SPEEDS[(i + step).coerceIn(0, AUTO_SCROLL_SPEEDS.lastIndex)])
+    }
 
     // Every translation setting is part of the key, so changing one restarts translation.
     val translateOn by Rawi.settings.translateOn.state.collectAsState()
@@ -204,7 +220,15 @@ fun ReaderScreen(screen: Screen.Reader) {
         }
     }
     // Buttons and the fix sheet take keyboard focus; give it back so the reader keys keep working.
-    LaunchedEffect(menu, fixing, translator) { if (fixing == null) focus.requestFocus() }
+    LaunchedEffect(menu, fixing, translator, autoScroll) { if (fixing == null) focus.requestFocus() }
+    // In page modes auto-scroll turns the page: every 8 seconds at 1×.
+    LaunchedEffect(autoScroll, speed, mode, chapterIndex) {
+        if (!autoScroll || mode == ReadingMode.WEBTOON) return@LaunchedEffect
+        while (true) {
+            delay((8000 * 80 / speed).toLong())
+            turns.emit(1)
+        }
+    }
 
     fun openChapter(index: Int) {
         chapterIndex = index
@@ -231,6 +255,9 @@ fun ReaderScreen(screen: Screen.Reader) {
                     e.key == Key.F11 || e.key == Key.F -> toggleFullScreen()
                     e.key == Key.M -> menu = !menu
                     e.key == Key.T -> Rawi.settings.translateOn.set(!translateOn)
+                    e.key == Key.A -> autoScroll = !autoScroll
+                    e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd -> changeSpeed(1)
+                    e.key == Key.Minus || e.key == Key.NumPadSubtract -> changeSpeed(-1)
                     else -> return@onPreviewKeyEvent false
                 }
                 true
@@ -249,6 +276,9 @@ fun ReaderScreen(screen: Screen.Reader) {
             mode == ReadingMode.WEBTOON -> WebtoonReader(
                 loader, translator, pages, current, turns,
                 hasNext = hasNext,
+                autoScroll = autoScroll,
+                speed = speed,
+                onAutoEnd = { autoScroll = false },
                 onPage = { current = it },
                 onEnd = { finished = true },
                 onNext = { openChapter(chapterIndex - 1) },
@@ -280,6 +310,9 @@ fun ReaderScreen(screen: Screen.Reader) {
                         Icon(TranslateIcon, if (translateOn) "Stop translating (T)" else "Translate (T)")
                     }
                     if (translator != null) TextButton({ fixing = current }) { Text("Fix text") }
+                    IconButton({ autoScroll = !autoScroll }) {
+                        Icon(Icons.Default.PlayArrow, if (autoScroll) "Stop auto-scroll (A)" else "Auto-scroll (A)")
+                    }
                     IconButton({ openChapter(chapterIndex + 1) }, enabled = hasPrevious) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous chapter")
                     }
@@ -294,6 +327,21 @@ fun ReaderScreen(screen: Screen.Reader) {
         }
         translator?.let {
             TranslationBar(it, Modifier.align(Alignment.BottomCenter).padding(bottom = if (menu) 88.dp else 16.dp))
+        }
+        if (autoScroll) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Auto-scroll", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    TextButton({ changeSpeed(-1) }, enabled = speed > AUTO_SCROLL_SPEEDS.first()) { Text("−", style = MaterialTheme.typography.titleLarge) }
+                    Text(speedLabel(speed), style = MaterialTheme.typography.labelLarge)
+                    TextButton({ changeSpeed(1) }, enabled = speed < AUTO_SCROLL_SPEEDS.last()) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                    TextButton({ autoScroll = false }) { Text("Stop") }
+                }
+            }
         }
         fixing?.let { index ->
             translator?.let { t ->
@@ -345,12 +393,35 @@ private fun WebtoonReader(
     start: Int,
     turns: MutableSharedFlow<Int>,
     hasNext: Boolean,
+    autoScroll: Boolean,
+    speed: Float,
+    onAutoEnd: () -> Unit,
     onPage: (Int) -> Unit,
     onEnd: () -> Unit,
     onNext: () -> Unit,
     onTap: () -> Unit,
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = start.coerceIn(0, count - 1))
+    val density = LocalDensity.current.density
+    LaunchedEffect(autoScroll, speed) {
+        if (!autoScroll) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            // A mouse-wheel scroll interrupts one step; auto-scroll then carries on from there.
+            val moved = try {
+                list.scrollBy(speed * density * (now - last) / 1_000_000_000f)
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+            last = now
+            if (moved == 0f && !list.canScrollForward) {
+                onAutoEnd()
+                break
+            }
+        }
+    }
     val width by Rawi.settings.pageWidth.state.collectAsState()
     val first by remember { derivedStateOf { list.firstVisibleItemIndex } }
     val atEnd by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.index == count } } }
@@ -371,6 +442,12 @@ private fun WebtoonReader(
                 }
             }
         }
+        // The page area is always black, so the bar is light whatever the theme.
+        VerticalScrollbar(
+            rememberScrollbarAdapter(list),
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            style = LocalScrollbarStyle.current.copy(unhoverColor = Color.White.copy(alpha = 0.3f), hoverColor = Color.White.copy(alpha = 0.6f)),
+        )
     }
 }
 
