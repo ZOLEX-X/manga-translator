@@ -1,10 +1,35 @@
-# Rawi (راوي)
+<div align="center">
 
-<img src="rawi/art/rawi-logo.png" width="96" align="right" alt="Rawi logo" />
+<img src="rawi/art/rawi-logo.png" width="128" alt="Rawi logo" />
 
-A free, open source reader for manga, manhwa and manhua that **translates the pages while you read**.
-It runs on **Android** and **Windows**, and translates from any language into Arabic, English and
-many others.
+# Rawi · راوي
+
+**Read manga, manhwa and manhua in your own language.**
+Rawi is a free, open source comic reader for **Android** and **Windows** that translates every page
+while you read, from any language into Arabic, English and many more.
+
+[**Download**](https://github.com/ZOLEX-X/manga-translator/releases/latest) ·
+[What it does](#what-it-does) ·
+[Screenshots](#screenshots) ·
+[Build it yourself](#build-it-yourself)
+
+</div>
+
+## See it translate
+
+<table>
+  <tr>
+    <th>The original page</th>
+    <th>The same page in Rawi, translated into Arabic</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/reader-original.jpg" alt="An English manhwa page" /></td>
+    <td><img src="docs/screenshots/reader-arabic.jpg" alt="The same page with the text translated into Arabic" /></td>
+  </tr>
+</table>
+
+Rawi finds the text on the page, translates it, and writes the translation back over the original, so
+the art stays as it is. The reader shows how much of the chapter is done and about how long is left.
 
 ## Download
 
@@ -36,6 +61,19 @@ Rawi and install the sources you want from it.
   reading offline, search across all your sources, AniList and MyAnimeList sync (with your own client ID for now), backups, app lock.
 - **Phone and PC together:** sync your library over your home Wi-Fi.
 - **Themes:** 12 color themes, light, dark and pure black.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/library.jpg" alt="Library" /><br /><b>Library:</b> continue reading, popular series and your own lists, with unread counts.</td>
+    <td width="50%"><img src="docs/screenshots/browse.jpg" alt="Browsing a source" /><br /><b>Browse:</b> any installed source, with search, filters and adjustable cover size.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/series.jpg" alt="A series page" /><br /><b>Series page:</b> chapters, downloads, sync, and names and terms kept the same in every translation.</td>
+    <td width="50%"><img src="docs/screenshots/settings.jpg" alt="Settings" /><br /><b>Settings:</b> grouped into clear sections, from appearance to read aloud and sync.</td>
+  </tr>
+</table>
 
 ## Build it yourself
 
