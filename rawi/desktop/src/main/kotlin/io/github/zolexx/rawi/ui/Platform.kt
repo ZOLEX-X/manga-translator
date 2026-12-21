@@ -138,3 +138,6 @@ fun CoverSizeControl() {
 /** A source's settings screen, filled in by its extension; values go to the source's own preferences. */
 fun sourcePreferenceScreen(context: Context, source: eu.kanade.tachiyomi.source.ConfigurableSource): androidx.preference.PreferenceScreen =
     androidx.preference.PreferenceScreen(context, source.getSourcePreferences()).also(source::setupPreferenceScreen)
+
+/** This computer's name, shown on the other device after a sync. */
+fun deviceName(): String = System.getenv("COMPUTERNAME") ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull() ?: "PC"

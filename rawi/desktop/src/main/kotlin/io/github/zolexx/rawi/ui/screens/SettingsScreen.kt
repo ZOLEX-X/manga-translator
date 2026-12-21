@@ -85,7 +85,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.7"
+const val DESKTOP_VERSION = "0.8"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -210,6 +210,17 @@ fun SettingsScreen() {
                     ) { s.autoDownload.set(it) }
                 }
                 item { DownloadsRows() }
+
+                item { Header("Sync") }
+                item {
+                    var syncing by remember { mutableStateOf(false) }
+                    ListItem(
+                        headlineContent = { Text("Sync with another device") },
+                        supportingContent = { Text("Library and reading progress the same on this PC and your phone, over Wi-Fi. Easiest: show the code on the phone and type it here.") },
+                        modifier = Modifier.clickable { syncing = true },
+                    )
+                    if (syncing) SyncDialog(showCodeFirst = false) { syncing = false }
+                }
 
                 item { Header("About") }
                 item {

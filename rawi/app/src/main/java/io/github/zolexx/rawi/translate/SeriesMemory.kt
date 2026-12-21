@@ -55,6 +55,10 @@ class SeriesMemory private constructor(private val file: File, private var data:
             SeriesMemory(file, data)
         }
 
+        /** Drops what is held in memory, after a sync wrote new files. */
+        @Synchronized
+        fun forgetLoaded() = loaded.clear()
+
         fun forFile(file: File): SeriesMemory = SeriesMemory(file, Data())
     }
 }

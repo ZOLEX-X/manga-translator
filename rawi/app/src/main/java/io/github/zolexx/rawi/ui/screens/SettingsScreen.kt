@@ -212,6 +212,17 @@ fun SettingsScreen() {
             item { Header("Tracking") }
             item { TrackingRows() }
 
+            item { Header("Sync") }
+            item {
+                var syncing by remember { mutableStateOf(false) }
+                ListItem(
+                    headlineContent = { Text("Sync with another device") },
+                    supportingContent = { Text("Library and reading progress the same on this phone and Rawi for Windows, over Wi-Fi.") },
+                    modifier = Modifier.clickable { syncing = true },
+                )
+                if (syncing) SyncDialog(showCodeFirst = true) { syncing = false }
+            }
+
             item { Header("Backup") }
             item { BackupRows() }
 

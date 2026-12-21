@@ -38,5 +38,9 @@ object Corrections {
         runCatching { Rawi.json.decodeFromString(serializer, file(seriesId).readText()) }.getOrDefault(emptyMap())
     }
 
+    /** Drops what is held in memory, after a sync wrote new files. */
+    @Synchronized
+    fun forgetLoaded() = loaded.clear()
+
     private fun file(seriesId: Long) = File(Rawi.app.filesDir, "corrections/$seriesId.json")
 }

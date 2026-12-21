@@ -58,6 +58,11 @@ import io.github.zolexx.rawi.ui.LocalToggleFullScreen
 import io.github.zolexx.rawi.ui.Navigator
 import io.github.zolexx.rawi.ui.Screen
 import io.github.zolexx.rawi.ui.Toasts
+import io.github.zolexx.rawi.desktop.Browser
+import io.github.zolexx.rawi.desktop.Cookies
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import io.github.zolexx.rawi.ui.rawiMarkImage
 import io.github.zolexx.rawi.ui.screens.BrowseScreen
 import io.github.zolexx.rawi.ui.screens.GlobalSearchScreen
@@ -139,9 +144,9 @@ private fun App(nav: Navigator) {
                             is Screen.Manga -> MangaScreen(screen.ref, screen.resume)
                             is Screen.Reader -> ReaderScreen(screen)
                             is Screen.GlobalSearch -> GlobalSearchScreen(screen.query)
-                            // No WebView here: the page opens in the browser.
+                            // No WebView here: the page opens in a browser window.
                             is Screen.Web -> LaunchedEffect(screen) {
-                                runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(screen.url)) }
+                                openInBrowser(screen.url)
                                 nav.pop()
                             }
                         }
@@ -200,5 +205,27 @@ private fun HomeScreen() {
                 Tab.SETTINGS -> SettingsScreen()
             }
         }
+    }
+}
+
+/**
+ * Opens [url] in Rawi's own Edge or Chrome profile, where the user can pass a site check or sign in;
+ * the site's cookies come back to Rawi when the window closes. Without either, the default browser.
+ */
+private fun openInBrowser(url: String) {
+    val httpUrl = url.toHttpUrlOrNull()
+    if (httpUrl == null || Browser.find() == null) {
+        runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+        return
+    }
+    Toasts.show("Opened in a browser window. Close it when you're done and Rawi keeps the site's sign-in.")
+    Rawi.scope.launch(Dispatchers.IO) {
+        val visit = runCatching { Browser.visit(httpUrl, timeoutMs = 60 * 60_000L) { false } }
+            .getOrElse { return@launch Toasts.show("Couldn't open the browser: ${it.message}") }
+        if (visit.cookies.isEmpty()) return@launch
+        Rawi.network.cookieJar.saveFromResponse(httpUrl, visit.cookies)
+        Cookies.save()
+        visit.cookies.firstOrNull { it.name == "cf_clearance" }?.let { Browser.rememberAgent(it.domain, visit.userAgent) }
+        Toasts.show("Kept ${httpUrl.host}'s cookies")
     }
 }

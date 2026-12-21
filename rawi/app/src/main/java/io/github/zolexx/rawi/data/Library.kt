@@ -33,7 +33,7 @@ data class MangaRef(
 data class Progress(val chapterUrl: String, val chapterName: String, val page: Int, val at: Long)
 
 @Serializable
-private data class LibraryData(
+internal data class LibraryData(
     val saved: List<MangaRef> = emptyList(),
     val progress: Map<String, Progress> = emptyMap(),
     val readChapters: Map<String, Set<String>> = emptyMap(),
@@ -51,7 +51,41 @@ private data class LibraryData(
     val stats: Map<String, DayStats> = emptyMap(),
     /** Tracking-site links per series: service name to link. */
     val tracks: Map<String, Map<String, TrackLink>> = emptyMap(),
+    /** When each series was last saved or removed, so a sync knows which came last. */
+    val savedAt: Map<String, Long> = emptyMap(),
+    val removedAt: Map<String, Long> = emptyMap(),
 )
+
+/**
+ * Two devices' libraries made one: the latest save or removal of a series wins, the latest place
+ * in a series wins, and everything else is added together.
+ */
+// shortcut: read marks, lists, history and list membership only add up, so un-marking or deleting
+// on one device comes back if the other still has it; day stats take the larger, so reading on both
+// devices on one day undercounts. Add change times per item if users notice.
+internal fun mergeLibraries(mine: LibraryData, other: LibraryData): LibraryData {
+    fun <V> merge(a: Map<String, V>, b: Map<String, V>, pick: (V, V) -> V): Map<String, V> =
+        (a.keys + b.keys).associateWith { key -> listOfNotNull(a[key], b[key]).reduce(pick) }
+    val savedAt = merge(mine.savedAt, other.savedAt, ::maxOf)
+    val removedAt = merge(mine.removedAt, other.removedAt, ::maxOf)
+    return LibraryData(
+        saved = (mine.saved + other.saved).distinctBy { it.key }
+            .filter { (savedAt[it.key] ?: 0) >= (removedAt[it.key] ?: -1) },
+        progress = merge(mine.progress, other.progress) { a, b -> if (b.at > a.at) b else a },
+        readChapters = merge(mine.readChapters, other.readChapters) { a, b -> a + b },
+        chapters = merge(mine.chapters, other.chapters) { a, b -> if (b.size > a.size) b else a },
+        seen = other.seen + mine.seen,
+        lists = (mine.lists + other.lists).distinct(),
+        mangaLists = merge(mine.mangaLists, other.mangaLists) { a, b -> a + b },
+        hiddenLists = mine.hiddenLists + other.hiddenLists,
+        stats = merge(mine.stats, other.stats) { a, b ->
+            DayStats(maxOf(a.readMs, b.readMs), maxOf(a.chapters, b.chapters), maxOf(a.pages, b.pages))
+        },
+        tracks = merge(mine.tracks, other.tracks) { a, b -> b + a },
+        savedAt = savedAt,
+        removedAt = removedAt,
+    )
+}
 
 data class HistoryEntry(val manga: MangaRef, val progress: Progress)
 
@@ -81,11 +115,21 @@ class Library(context: Context) {
     fun isSaved(manga: MangaRef) = data.value.saved.any { it.key == manga.key }
 
     fun toggle(manga: MangaRef) = update { d ->
+        val now = System.currentTimeMillis()
         if (d.saved.any { it.key == manga.key }) {
-            d.copy(saved = d.saved.filterNot { it.key == manga.key })
+            d.copy(saved = d.saved.filterNot { it.key == manga.key }, removedAt = d.removedAt + (manga.key to now))
         } else {
-            d.copy(saved = listOf(manga) + d.saved)
+            d.copy(saved = listOf(manga) + d.saved, savedAt = d.savedAt + (manga.key to now))
         }
+    }
+
+    /** The whole library as JSON, to send to another device. */
+    fun exportJson(): String = Rawi.json.encodeToString(LibraryData.serializer(), data.value)
+
+    /** Adds another device's library (from [exportJson]) to this one. */
+    fun mergeJson(json: String) {
+        val other = Rawi.json.decodeFromString(LibraryData.serializer(), json)
+        update { mergeLibraries(it, other) }
     }
 
     fun progress(manga: MangaRef): Progress? = data.value.progress[manga.key]

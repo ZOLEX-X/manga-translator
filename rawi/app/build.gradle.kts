@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.zolexx.rawi"
         minSdk = 27
         targetSdk = 36
-        versionCode = 11
-        versionName = "2.0"
+        versionCode = 12
+        versionName = "2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

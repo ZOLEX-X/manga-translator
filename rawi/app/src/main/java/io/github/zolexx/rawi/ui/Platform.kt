@@ -64,3 +64,7 @@ fun sourcePreferenceScreen(context: Context, source: eu.kanade.tachiyomi.source.
     manager.sharedPreferencesName = source.preferenceKey()
     return manager.createPreferenceScreen(context).also(source::setupPreferenceScreen)
 }
+
+/** This device's name, shown on the other device after a sync. */
+fun deviceName(): String = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+    .distinct().joinToString(" ").replaceFirstChar { it.uppercase() }
