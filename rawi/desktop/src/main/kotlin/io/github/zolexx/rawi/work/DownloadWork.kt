@@ -59,13 +59,14 @@ private suspend fun download(task: DownloadTask): DownloadInfo = coroutineScope 
         url = task.chapterUrl
         name = task.chapterName
     }
-    val loader = ChapterLoader(source, chapter, this)
+    // A saved chapter being translated reads its own pages, so it needs no connection.
+    val loader = ChapterLoader(source, chapter, this, if (task.translate) downloads.pageFiles(task.manga, task.chapterUrl) else null)
     downloads.progress.value = DownloadProgress(task, "Getting pages…", 0f)
     val count = loader.pages().size
     check(count > 0) { "the chapter has no pages" }
 
     val config = TranslateConfig.current(task.manga.seriesId, source.lang)
-    val translator = if (Rawi.settings.translateDownloads.get()) ChapterTranslator(Rawi.app, this, loader, config) else null
+    val translator = if (task.translate || Rawi.settings.translateDownloads.get()) ChapterTranslator(Rawi.app, this, loader, config) else null
     if (translator != null) {
         val watch = launch {
             translator.status.collect { s ->

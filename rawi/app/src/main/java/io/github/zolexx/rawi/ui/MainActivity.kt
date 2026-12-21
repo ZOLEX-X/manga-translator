@@ -61,7 +61,8 @@ import io.github.zolexx.rawi.ui.theme.RawiTheme
 sealed interface Screen {
     data object Home : Screen
     data class Source(val sourceId: Long, val query: String? = null) : Screen
-    data class Manga(val ref: MangaRef) : Screen
+    /** [resume] opens the reader at the saved place as soon as the chapters load. */
+    data class Manga(val ref: MangaRef, val resume: Boolean = false) : Screen
     class Reader(val ref: MangaRef, val chapters: List<SChapter>, val index: Int, val page: Int = 0) : Screen
     data class Web(val url: String) : Screen
     data class GlobalSearch(val query: String = "") : Screen
@@ -171,7 +172,7 @@ class MainActivity : FragmentActivity() {
                                 when (val screen = entry.screen) {
                                     Screen.Home -> HomeScreen()
                                     is Screen.Source -> SourceScreen(screen.sourceId, screen.query)
-                                    is Screen.Manga -> MangaScreen(screen.ref)
+                                    is Screen.Manga -> MangaScreen(screen.ref, screen.resume)
                                     is Screen.Reader -> ReaderScreen(screen)
                                     is Screen.Web -> WebViewScreen(screen.url)
                                     is Screen.GlobalSearch -> GlobalSearchScreen(screen.query)

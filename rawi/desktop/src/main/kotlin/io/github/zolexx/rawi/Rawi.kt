@@ -13,6 +13,12 @@ import io.github.zolexx.rawi.ext.ExtensionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import io.github.zolexx.rawi.data.checkLibraryUpdates
+import io.github.zolexx.rawi.ui.newsText
+import io.github.zolexx.rawi.ui.Toasts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import nl.adaptivity.xmlutil.serialization.XML
@@ -52,7 +58,21 @@ object Rawi {
         extensions.start()
         downloads = Downloads(app)
         if (downloads.queue.value.isNotEmpty()) downloads.start()
+        checkLibraryWhileOpen()
     }
+
+    // No background service on the PC: the library is checked while Rawi is open, soon after start.
+    private fun checkLibraryWhileOpen() = scope.launch(Dispatchers.IO) {
+        extensions.loading.first { !it }
+        while (true) {
+            delay(UPDATE_START_DELAY_MS)
+            if (library.saved.isNotEmpty()) newsText(checkLibraryUpdates())?.let(Toasts::show)
+            delay(UPDATE_EVERY_MS - UPDATE_START_DELAY_MS)
+        }
+    }
+
+    private const val UPDATE_START_DELAY_MS = 60_000L
+    private const val UPDATE_EVERY_MS = 6 * 60 * 60_000L
 
     // Extensions look these up by type through Injekt, as in other compatible readers.
     private fun registerForExtensions(app: Application) {

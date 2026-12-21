@@ -85,7 +85,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.5"
+const val DESKTOP_VERSION = "0.6"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -199,6 +199,15 @@ fun SettingsScreen() {
                         "Uses the translation settings above. Downloaded chapters then read offline with no waiting.",
                         translateDownloads,
                     ) { s.translateDownloads.set(it) }
+                }
+                item {
+                    val autoDownload by s.autoDownload.state.collectAsState()
+                    SwitchRow(
+                        "Download new chapters",
+                        "Rawi checks your library a minute after it opens and every 6 hours while open, " +
+                            "and downloads new chapters of saved series.",
+                        autoDownload,
+                    ) { s.autoDownload.set(it) }
                 }
                 item { DownloadsRows() }
 

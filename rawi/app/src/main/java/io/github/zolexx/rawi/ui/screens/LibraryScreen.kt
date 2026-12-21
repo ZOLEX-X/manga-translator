@@ -6,6 +6,16 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.runtime.produceState
+import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.SManga
+import io.github.zolexx.rawi.ui.SideRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -142,6 +152,27 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (list == null) {
+                        val reading = Rawi.library.history().filterNot { Rawi.library.isHidden(it.manga) }.take(CONTINUE_COUNT)
+                        if (reading.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "continue") {
+                            CoverRow("Continue reading", coverSize) {
+                                items(reading, key = { it.manga.key }) { entry ->
+                                    MangaCard(
+                                        entry.manga.title,
+                                        entry.manga.thumbnailUrl,
+                                        Rawi.extensions.source(entry.manga.sourceId),
+                                        subtitle = entry.progress.chapterName,
+                                        modifier = Modifier.width(coverSize.dp).clickable { nav.push(Screen.Manga(entry.manga, resume = true)) },
+                                    )
+                                }
+                            }
+                        }
+                        // Suggestions: what's popular on the sources this library uses most.
+                        saved.groupingBy { it.sourceId }.eachCount().entries.sortedByDescending { it.value }.take(2).forEach { (sourceId, _) ->
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "popular-$sourceId") { PopularRow(sourceId, coverSize) }
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "saved-title") { RowTitle("Your library") }
+                    }
                     items(shown, key = { it.key }) { manga ->
                         val source = installed.let { Rawi.extensions.source(manga.sourceId) }
                         MangaCard(
@@ -160,3 +191,50 @@ fun LibraryScreen(openBrowse: () -> Unit) {
     if (editing) ListsEditorDialog { editing = false }
     picking?.let { ListPickerDialog(it) { picking = null } }
 }
+
+private const val CONTINUE_COUNT = 12
+
+/** Popular series per source, fetched once per run so the Library doesn't load them again on every visit. */
+private val popularCache = mutableMapOf<Long, List<SManga>>()
+
+@Composable
+private fun RowTitle(text: String) {
+    Text(text, Modifier.padding(top = 4.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun CoverRow(title: String, coverSize: Float, content: LazyListScope.() -> Unit) {
+    Column {
+        RowTitle(title)
+        SideRow(contentPadding = PaddingValues(vertical = 6.dp), spacing = 10.dp, content = content)
+    }
+}
+
+/** "Popular on <source>": series of a source the library uses, leaving out ones already saved. Hidden if it can't load. */
+@Composable
+private fun PopularRow(sourceId: Long, coverSize: Float) {
+    val nav = LocalNav.current
+    val source = Rawi.extensions.source(sourceId) as? CatalogueSource ?: return
+    val popular by produceState(popularCache[sourceId], sourceId) {
+        if (value == null) value = withContext(Dispatchers.IO) {
+            runCatching { source.getPopularManga(1).mangas }.getOrNull()?.also { popularCache[sourceId] = it }
+        }
+    }
+    val savedUrls = Rawi.library.saved.filter { it.sourceId == sourceId }.map { it.url }.toSet()
+    val shown = popular.orEmpty().filter { it.url !in savedUrls }.take(POPULAR_COUNT)
+    if (shown.isEmpty()) return
+    CoverRow("Popular on ${source.name}", coverSize) {
+        items(shown, key = { it.url }) { manga ->
+            MangaCard(
+                manga.title,
+                manga.thumbnail_url,
+                source,
+                modifier = Modifier.width(coverSize.dp).clickable {
+                    nav.push(Screen.Manga(MangaRef(sourceId, manga.url, manga.title, manga.thumbnail_url)))
+                },
+            )
+        }
+    }
+}
+
+private const val POPULAR_COUNT = 15

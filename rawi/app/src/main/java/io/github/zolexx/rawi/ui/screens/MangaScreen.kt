@@ -88,7 +88,7 @@ private fun SManga.isUrlSet() = runCatching { url }.getOrNull()?.isNotEmpty() ==
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MangaScreen(ref: MangaRef) {
+fun MangaScreen(ref: MangaRef, resume: Boolean = false) {
     val nav = LocalNav.current
     val source = Rawi.extensions.source(ref.sourceId)
     if (source == null) {
@@ -163,6 +163,16 @@ fun MangaScreen(ref: MangaRef) {
         nav.push(Screen.Reader(current, list, index, page))
     }
 
+    // From "Continue reading": straight into the reader, once; coming back shows this page.
+    var resumePending by rememberScreen("resume") { mutableStateOf(resume) }
+    LaunchedEffect(chapters) {
+        val list = chapters ?: return@LaunchedEffect
+        if (!resumePending) return@LaunchedEffect
+        resumePending = false
+        val p = progress ?: return@LaunchedEffect
+        list.indexOfFirst { it.url == p.chapterUrl }.takeIf { it >= 0 }?.let { open(it, p.page) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -187,6 +197,14 @@ fun MangaScreen(ref: MangaRef) {
                                 item("Download all chapters (${list.size})") { Rawi.downloads.enqueue(current, list) }
                                 if (queuedHere.isNotEmpty()) item("Cancel downloads (${queuedHere.size})") { queuedHere.forEach(Rawi.downloads::cancel) }
                                 if (savedHere > 0) item("Delete downloads ($savedHere)") { list.forEach { Rawi.downloads.delete(ref, it.url) } }
+                                val original = list.filter { downloaded["${ref.key}|${it.url}"]?.let { d -> d.translatedTo == null } == true }
+                                if (original.isNotEmpty()) item("Translate saved chapters (${original.size})") { Rawi.downloads.translateSaved(current, original) }
+                                val translateDownloads by Rawi.settings.translateDownloads.state.collectAsState()
+                                DropdownMenuItem(
+                                    text = { Text("Save downloads translated") },
+                                    trailingIcon = { Checkbox(translateDownloads, null) },
+                                    onClick = { Rawi.settings.translateDownloads.set(!translateDownloads) },
+                                )
                             }
                         }
                     }
@@ -351,6 +369,7 @@ fun MangaScreen(ref: MangaRef) {
                                             if (isRead) "Read" else null,
                                             chapter.date_upload.takeIf { it > 0 }?.let { DateFormat.getDateInstance().format(Date(it)) },
                                             chapter.scanlator?.takeIf { it.isNotBlank() },
+                                            downloaded["${ref.key}|${chapter.url}"]?.let { if (it.translatedTo != null) "Saved translated" else "Saved" },
                                             if (progress?.chapterUrl == chapter.url && !isRead) "Page ${progress.page + 1}" else null,
                                         )
                                         if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
@@ -381,6 +400,15 @@ fun MangaScreen(ref: MangaRef) {
                                             chapterMenu = null
                                         },
                                     )
+                                    if (downloaded["${ref.key}|${chapter.url}"]?.translatedTo == null && "${ref.key}|${chapter.url}" in downloaded) {
+                                        DropdownMenuItem(
+                                            text = { Text("Translate saved chapter") },
+                                            onClick = {
+                                                Rawi.downloads.translateSaved(current, listOf(chapter))
+                                                chapterMenu = null
+                                            },
+                                        )
+                                    }
                                     if ("${ref.key}|${chapter.url}" in downloaded) {
                                         DropdownMenuItem(
                                             text = { Text("Delete download") },
@@ -420,19 +448,20 @@ private fun DownloadButton(
 ) {
     val key = "${manga.key}|${chapter.url}"
     val info = downloaded[key]
+    // A saved chapter can be in the queue too, while it is being translated.
     when {
-        info != null -> Icon(
-            DownloadDoneIcon,
-            if (info.translatedTo != null) "Downloaded, translated" else "Downloaded",
-            Modifier.padding(12.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
         downloading?.task?.key == key -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(progress = { downloading.fraction }, modifier = Modifier.size(24.dp))
         }
         key in queued -> IconButton({ Rawi.downloads.cancel(DownloadTask(manga, chapter.url, chapter.name)) }) {
             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
+        info != null -> Icon(
+            DownloadDoneIcon,
+            if (info.translatedTo != null) "Downloaded, translated" else "Downloaded",
+            Modifier.padding(12.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
         else -> IconButton({ Rawi.downloads.enqueue(manga, listOf(chapter)) }) {
             Icon(DownloadIcon, "Download ${chapter.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.data.SeriesNews
+import io.github.zolexx.rawi.data.checkLibraryUpdates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Image
@@ -55,19 +57,15 @@ fun unlockHiddenLists(context: Context) {
 
 /** Looks for new chapters of every series in the library; unread counts update as it goes. */
 fun checkForNewChapters(context: Context) {
-    Rawi.scope.launch(Dispatchers.IO) {
-        var found = 0
-        for (manga in Rawi.library.saved) {
-            val source = Rawi.extensions.source(manga.sourceId) ?: continue
-            runCatching {
-                val chapters = source.getMangaUpdate(manga.toSManga(), emptyList(), fetchDetails = false, fetchChapters = true).chapters()
-                val known = Rawi.library.knownChapters(manga)?.toSet()
-                if (known != null) found += chapters.count { it.url !in known }
-                Rawi.library.setChapters(manga, chapters.map { it.url })
-            }
-        }
-        Toasts.show(if (found > 0) "$found new chapter(s) in your library" else "No new chapters")
-    }
+    Rawi.scope.launch(Dispatchers.IO) { Toasts.show(newsText(checkLibraryUpdates(pauseMs = 0)) ?: "No new chapters") }
+}
+
+/** What a library check found, for a toast; null when nothing is new. */
+internal fun newsText(news: List<SeriesNews>): String? {
+    val count = news.sumOf { it.chapters.size }
+    if (count == 0) return null
+    val downloading = if (Rawi.settings.autoDownload.get()) ", downloading them" else ""
+    return if (news.size == 1) "${news[0].title}: $count new chapter(s)$downloading" else "$count new chapters in ${news.size} series$downloading"
 }
 
 @Composable

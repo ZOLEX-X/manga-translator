@@ -134,7 +134,7 @@ private fun App(nav: Navigator) {
                         when (val screen = entry.screen) {
                             Screen.Home -> HomeScreen()
                             is Screen.Source -> SourceScreen(screen.sourceId, screen.query)
-                            is Screen.Manga -> MangaScreen(screen.ref)
+                            is Screen.Manga -> MangaScreen(screen.ref, screen.resume)
                             is Screen.Reader -> ReaderScreen(screen)
                             is Screen.GlobalSearch -> GlobalSearchScreen(screen.query)
                             // No WebView here: the page opens in the browser.

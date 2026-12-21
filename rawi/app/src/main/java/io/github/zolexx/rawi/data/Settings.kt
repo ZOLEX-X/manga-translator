@@ -115,6 +115,8 @@ class Settings(context: Context) {
     val chapterUnreadOnly = bool("chapter_unread_only", false)
     /** Smallest cover width in the cover grids, in dp; the grids fit as many as they can. */
     val coverSize = float("cover_size", 110f)
+    /** Queue new chapters of saved series for download when a library check finds them. */
+    val autoDownload = bool("auto_download", false)
 
     /** Save downloaded chapters translated, with the translation settings at download time. */
     val translateDownloads = bool("translate_downloads", true)

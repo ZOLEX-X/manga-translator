@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.SharedFlow
 sealed interface Screen {
     data object Home : Screen
     data class Source(val sourceId: Long, val query: String? = null) : Screen
-    data class Manga(val ref: MangaRef) : Screen
+    /** [resume] opens the reader at the saved place as soon as the chapters load. */
+    data class Manga(val ref: MangaRef, val resume: Boolean = false) : Screen
     class Reader(val ref: MangaRef, val chapters: List<SChapter>, val index: Int, val page: Int = 0) : Screen
     data class Web(val url: String) : Screen
     data class GlobalSearch(val query: String = "") : Screen

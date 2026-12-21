@@ -96,12 +96,13 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             url = task.chapterUrl
             name = task.chapterName
         }
-        val loader = ChapterLoader(source, chapter, this)
+        // A saved chapter being translated reads its own pages, so it needs no connection.
+        val loader = ChapterLoader(source, chapter, this, if (task.translate) downloads.pageFiles(task.manga, task.chapterUrl) else null)
         report(task, "Getting pages…", 0f)
         val count = loader.pages().size
         check(count > 0) { "the chapter has no pages" }
 
-        val translate = Rawi.settings.translateDownloads.get()
+        val translate = task.translate || Rawi.settings.translateDownloads.get()
         val config = TranslateConfig.current(task.manga.seriesId, source.lang)
         val translator = if (translate) ChapterTranslator(applicationContext, this, loader, config) else null
         if (translator != null) {

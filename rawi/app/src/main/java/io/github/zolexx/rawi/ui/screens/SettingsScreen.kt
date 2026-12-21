@@ -177,6 +177,14 @@ fun SettingsScreen() {
                     translateDownloads,
                 ) { s.translateDownloads.set(it) }
             }
+            item {
+                val autoDownload by s.autoDownload.state.collectAsState()
+                SwitchRow(
+                    "Download new chapters",
+                    "When the library check finds new chapters of a saved series, download them.",
+                    autoDownload,
+                ) { s.autoDownload.set(it) }
+            }
             item { DownloadsRows() }
 
             item { Header("New chapters") }

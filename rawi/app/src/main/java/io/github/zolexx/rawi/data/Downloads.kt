@@ -13,9 +13,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import okio.ByteString.Companion.encodeUtf8
 import java.io.File
 
-/** A chapter waiting to be downloaded. */
+/** A chapter waiting to be downloaded. [translate] saves it translated even with "Save downloads translated" off. */
 @Serializable
-data class DownloadTask(val manga: MangaRef, val chapterUrl: String, val chapterName: String) {
+data class DownloadTask(val manga: MangaRef, val chapterUrl: String, val chapterName: String, val translate: Boolean = false) {
     val key: String get() = "${manga.key}|$chapterUrl"
 }
 
@@ -107,6 +107,19 @@ class Downloads(private val context: Context) {
         start()
     }
 
+    /** Translates saved chapters that hold original pages; their saved pages are read again, offline. */
+    @Synchronized
+    fun translateSaved(manga: MangaRef, chapters: List<SChapter>) {
+        val queued = _queue.value.map { it.key }.toSet()
+        val added = chapters.reversed()
+            .map { DownloadTask(manga, it.url, it.name, translate = true) }
+            .filter { it.key !in queued && _done.value[it.key]?.translatedTo == null && it.key in _done.value }
+        if (added.isEmpty()) return
+        _queue.update { it + added }
+        saveQueue()
+        start()
+    }
+
     @Synchronized
     fun cancel(task: DownloadTask) {
         _queue.update { q -> q.filterNot { it.key == task.key } }
@@ -142,8 +155,8 @@ class Downloads(private val context: Context) {
         val cancelled = _queue.value.none { it.key == task.key }
         when {
             info == null -> {}
-            // Cancelled while it was downloading: don't keep it.
-            cancelled -> chapterDir(task.manga.key, task.chapterUrl).deleteRecursively()
+            // Cancelled while it was downloading: don't keep it. A translation of a saved chapter keeps the pages it has.
+            cancelled && !task.translate -> chapterDir(task.manga.key, task.chapterUrl).deleteRecursively()
             else -> _done.update { it + (task.key to info) }
         }
         _queue.update { q -> q.filterNot { it.key == task.key } }
