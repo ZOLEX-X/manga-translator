@@ -1,5 +1,10 @@
 package io.github.zolexx.rawi.ui.screens
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import android.widget.Toast
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
@@ -80,6 +85,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
     if (list != null && list !in lists) list = null
     var editing by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<MangaRef?>(null) }
+    var forgetting by remember { mutableStateOf<MangaRef?>(null) }
     val shown = if (list == null) saved else saved.filter { list in Rawi.library.listsOf(it) }
 
     val coverSize by Rawi.settings.coverSize.state.collectAsState()
@@ -162,13 +168,17 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                                         entry.manga.thumbnailUrl,
                                         Rawi.extensions.source(entry.manga.sourceId),
                                         subtitle = entry.progress.chapterName,
-                                        modifier = Modifier.width(coverSize.dp).clickable { nav.push(Screen.Manga(entry.manga, resume = true)) },
+                                        modifier = Modifier.width(coverSize.dp)
+                                            .onRightClick(entry.manga.key) { forgetting = entry.manga }
+                                            .combinedClickable(onLongClick = { forgetting = entry.manga }) { nav.push(Screen.Manga(entry.manga, resume = true)) },
                                     )
                                 }
                             }
                         }
                         // Suggestions: what's popular on the sources this library uses most.
-                        saved.groupingBy { it.sourceId }.eachCount().entries.sortedByDescending { it.value }.take(2).forEach { (sourceId, _) ->
+                        val shownSources = Rawi.extensions.allSources.map { it.id }.toSet()
+                        saved.groupingBy { it.sourceId }.eachCount().entries.filter { it.key in shownSources }
+                            .sortedByDescending { it.value }.take(2).forEach { (sourceId, _) ->
                             item(span = { GridItemSpan(maxLineSpan) }, key = "popular-$sourceId") { PopularRow(sourceId, coverSize) }
                         }
                         item(span = { GridItemSpan(maxLineSpan) }, key = "saved-title") { RowTitle("Your library") }
@@ -180,7 +190,8 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                             manga.thumbnailUrl,
                             source,
                             subtitle = Rawi.library.progress(manga)?.chapterName ?: source?.name ?: "Source not installed",
-                            modifier = Modifier.combinedClickable(onLongClick = { picking = manga }) { nav.push(Screen.Manga(manga)) },
+                            modifier = Modifier.onRightClick(manga.key) { picking = manga }
+                                .combinedClickable(onLongClick = { picking = manga }) { nav.push(Screen.Manga(manga)) },
                             badge = Rawi.library.unread(manga)?.takeIf { it > 0 }?.toString(),
                         )
                     }
@@ -190,6 +201,33 @@ fun LibraryScreen(openBrowse: () -> Unit) {
     }
     if (editing) ListsEditorDialog { editing = false }
     picking?.let { ListPickerDialog(it) { picking = null } }
+    forgetting?.let { manga ->
+        AlertDialog(
+            onDismissRequest = { forgetting = null },
+            title = { Text(manga.title) },
+            text = { Text("Take it out of Continue reading? Your place in it is kept.") },
+            confirmButton = {
+                TextButton({
+                    Rawi.library.removeHistory(manga)
+                    forgetting = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton({ forgetting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** A right-click (a mouse's second button) does what a long press does. */
+private fun Modifier.onRightClick(key: Any, action: () -> Unit) = pointerInput(key) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                event.changes.forEach { it.consume() }
+                action()
+            }
+        }
+    }
 }
 
 private const val CONTINUE_COUNT = 12

@@ -59,7 +59,7 @@ Rawi and install the sources you want from it.
   sharpening for low-quality pages.
 - **Library:** lists, history, reading stats, new-chapter alerts, downloads (translated too) for
   reading offline, search across all your sources, AniList and MyAnimeList sync (with your own client ID for now), backups, app lock.
-- **Phone and PC together:** sync your library over your home Wi-Fi.
+- **Phone and PC together:** pair once with a code, then your library syncs over your home Wi-Fi with one tap or by itself when Rawi opens.
 - **Themes:** 12 color themes, light, dark and pure black.
 
 ## Screenshots

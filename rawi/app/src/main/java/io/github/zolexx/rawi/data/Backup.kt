@@ -87,7 +87,7 @@ object Backup {
         editor.commit()
     }
 
-    private fun isSecret(key: String) = key.startsWith("ai_key_") || key.startsWith("track_")
+    private fun isSecret(key: String) = key.startsWith("ai_key_") || key.startsWith("track_") || key == "sync_peers"
 
     /** The file for a backup [path], only inside the backup's own folders, so a crafted backup can't write elsewhere. */
     internal fun safeFile(filesDir: File, path: String): File? {

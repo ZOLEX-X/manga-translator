@@ -1,5 +1,6 @@
 package io.github.zolexx.rawi.translate
 
+import io.github.zolexx.rawi.data.replaceFile
 import okio.Buffer
 import okio.ByteString.Companion.encodeUtf8
 import java.io.File
@@ -25,7 +26,7 @@ class TranslationCache(private val dir: File, private val maxBytes: Long = 300L 
         dir.mkdirs()
         val tmp = File(dir, "$key.tmp")
         tmp.outputStream().use { out -> translated?.peek()?.inputStream()?.copyTo(out) }
-        tmp.renameTo(File(dir, key))
+        replaceFile(tmp, File(dir, key))
         trim()
     }
 

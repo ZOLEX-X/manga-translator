@@ -89,6 +89,25 @@ internal fun mergeLibraries(mine: LibraryData, other: LibraryData): LibraryData 
 
 data class HistoryEntry(val manga: MangaRef, val progress: Progress)
 
+/**
+ * Puts [tmp] in place of [target] in one step. File.renameTo can't replace a file on Windows, so
+ * there every save after the first was lost.
+ */
+fun replaceFile(tmp: File, target: File) {
+    val replace = java.nio.file.StandardCopyOption.REPLACE_EXISTING
+    repeat(5) {
+        try {
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), replace, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            return
+        } catch (_: java.io.IOException) {
+            // On Windows a virus scanner or backup tool can hold the file for a moment.
+            Thread.sleep(50)
+        }
+    }
+    java.nio.file.Files.copy(tmp.toPath(), target.toPath(), replace)
+    tmp.delete()
+}
+
 /** The user's saved series and reading progress, in one small JSON file. */
 class Library(context: Context) {
     private val file = File(context.filesDir, "library.json")
@@ -109,7 +128,7 @@ class Library(context: Context) {
         data.value = change(data.value)
         val tmp = File(file.path + ".tmp")
         tmp.writeText(Rawi.json.encodeToString(LibraryData.serializer(), data.value))
-        tmp.renameTo(file)
+        replaceFile(tmp, file)
     }
 
     fun isSaved(manga: MangaRef) = data.value.saved.any { it.key == manga.key }

@@ -57,7 +57,7 @@ class Downloads(private val context: Context) {
     private fun saveQueue() {
         val tmp = File(queueFile.path + ".tmp")
         tmp.writeText(Rawi.json.encodeToString(queueSerializer, _queue.value))
-        tmp.renameTo(queueFile)
+        replaceFile(tmp, queueFile)
     }
 
     private fun scan(): Map<String, DownloadInfo> =

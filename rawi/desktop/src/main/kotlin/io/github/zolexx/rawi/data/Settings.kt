@@ -134,6 +134,11 @@ class Settings(context: Context) {
     val readAloudNext = bool("read_aloud_next", true)
     /** Search across sources shows each series once, with every source that has it. */
     val searchMerged = bool("search_merged", true)
+    /** Adult (18+) extensions and their sources stay hidden unless this is on. */
+    val showNsfw = bool("show_nsfw", false)
+    val syncWhat = enum("sync_what", SyncWhat.EVERYTHING)
+    /** Paired devices as JSON, with their sync tokens; kept out of backups. */
+    val syncPeers = string("sync_peers", "")
     val sharpen = enum("sharpen", Sharpen.OFF)
     /** Page modes only: steps through the panels of each page, zoomed in, before turning the page. */
     val panelByPanel = bool("panel_by_panel", false)

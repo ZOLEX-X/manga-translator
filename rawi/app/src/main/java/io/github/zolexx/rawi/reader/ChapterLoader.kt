@@ -1,5 +1,6 @@
 package io.github.zolexx.rawi.reader
 
+import io.github.zolexx.rawi.data.replaceFile
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -66,7 +67,7 @@ class ChapterLoader(
         dir.mkdirs()
         val tmp = File(dir, "$index.tmp")
         tmp.writeBytes(bytes)
-        tmp.renameTo(file)
+        replaceFile(tmp, file)
         trimCache()
         return bytes
     }

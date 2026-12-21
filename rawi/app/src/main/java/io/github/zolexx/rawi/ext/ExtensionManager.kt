@@ -75,7 +75,8 @@ class ExtensionManager(private val context: Context) {
 
     fun source(id: Long): Source? = _installed.value.firstNotNullOfOrNull { ext -> ext.sources.firstOrNull { it.id == id } }
 
-    val allSources: List<Source> get() = _installed.value.filter { it.error == null }.flatMap { it.sources }
+    /** Working sources, leaving out adult ones unless Settings shows them. */
+    val allSources: List<Source> get() = _installed.value.filter { it.error == null && (Rawi.settings.showNsfw.get() || !it.nsfw) }.flatMap { it.sources }
 
     fun repoUrls(): List<String> = Rawi.settings.repos.get().lines().map(String::trim).filter(String::isNotEmpty)
 

@@ -3,6 +3,7 @@ package io.github.zolexx.rawi.ui
 import android.Manifest
 import android.content.Intent
 import android.widget.Toast
+import io.github.zolexx.rawi.data.Sync
 import io.github.zolexx.rawi.data.Tracking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -156,6 +157,8 @@ class MainActivity : FragmentActivity() {
             openFromWidget(intent)
         }
         locked = Rawi.settings.appLock.get()
+        // Paired devices sync when the app opens (not when a background job wakes it).
+        Sync.start()
         // Download progress and new chapter alerts need this on Android 13 and newer.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

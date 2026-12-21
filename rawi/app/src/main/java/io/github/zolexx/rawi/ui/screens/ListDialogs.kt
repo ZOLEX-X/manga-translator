@@ -67,7 +67,15 @@ fun ListPickerDialog(manga: MangaRef, onDismiss: () -> Unit) {
                 onDismiss()
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                TextButton({
+                    Rawi.library.toggle(manga)
+                    onDismiss()
+                }) { Text("Remove from library", color = MaterialTheme.colorScheme.error) }
+                TextButton(onDismiss) { Text("Cancel") }
+            }
+        },
     )
 }
 
@@ -83,7 +91,7 @@ fun ListsEditorDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Long-press a series in the library to put it in lists. A list with a lit lock is hidden until you unlock it.",
+                    "Long-press or right-click a series in the library to put it in lists or remove it. A list with a lit lock is hidden until you unlock it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),

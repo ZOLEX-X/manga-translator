@@ -209,7 +209,8 @@ private fun SourcesTab(openExtensions: () -> Unit) {
     val pinned = pinnedSourceIds(pinPref)
     var query by rememberSaveable { mutableStateOf("") }
     var removing by remember { mutableStateOf<InstalledExtension?>(null) }
-    val all = installed.filter { it.error == null }.flatMap { ext -> ext.sources.map { ext to it } }
+    val showNsfw by Rawi.settings.showNsfw.state.collectAsState()
+    val all = installed.filter { it.error == null && (showNsfw || !it.nsfw) }.flatMap { ext -> ext.sources.map { ext to it } }
     // Picked languages first, so turning one off is easy.
     val languages = all.map { it.second.lang }.filter { it !in MULTI }.distinct()
         .sortedWith(compareBy({ it !in chosen }, { languageName(it) }))
@@ -357,7 +358,7 @@ private fun ExtensionsTab() {
     val barPref by Rawi.settings.barLangs.state.collectAsState()
     val bar = chosenLanguages(barPref)
     var editingLanguages by remember { mutableStateOf(false) }
-    var showNsfw by rememberSaveable { mutableStateOf(false) }
+    val showNsfw by Rawi.settings.showNsfw.state.collectAsState()
     var addingRepo by remember { mutableStateOf(false) }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
     var error by remember { mutableStateOf<String?>(null) }
@@ -472,7 +473,6 @@ private fun ExtensionsTab() {
                         items(languages.filter { it == lang || languageShown(it, bar) }) { code ->
                             FilterChip(lang == code, { lang = if (lang == code) null else code }, label = { Text(languageName(code)) })
                         }
-                        item { FilterChip(showNsfw, { showNsfw = !showNsfw }, label = { Text("Show 18+") }) }
                     }
                 }
                 items(shown.filter { it.pkg !in installedByPkg }, key = { "a-" + it.repoUrl + it.pkg }) { ext ->

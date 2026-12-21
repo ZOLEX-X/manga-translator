@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import io.github.zolexx.rawi.data.Downloads
 import io.github.zolexx.rawi.data.Library
 import io.github.zolexx.rawi.data.Settings
+import io.github.zolexx.rawi.data.Sync
 import io.github.zolexx.rawi.desktop.DEFAULT_USER_AGENT
 import io.github.zolexx.rawi.desktop.dataDir
 import io.github.zolexx.rawi.ext.ExtensionManager
@@ -59,6 +60,7 @@ object Rawi {
         downloads = Downloads(app)
         if (downloads.queue.value.isNotEmpty()) downloads.start()
         checkLibraryWhileOpen()
+        Sync.start()
     }
 
     // No background service on the PC: the library is checked while Rawi is open, soon after start.
