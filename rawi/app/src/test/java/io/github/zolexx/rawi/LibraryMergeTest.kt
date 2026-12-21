@@ -45,4 +45,21 @@ class LibraryMergeTest {
         mergeLibraries(merged, phone) shouldBe merged
         mergeLibraries(phone, merged).progress shouldBe merged.progress
     }
+
+    @Test
+    fun `series from blocked sources never come back`() {
+        val adult = MangaRef(9, "/x", "X")
+        val phone = LibraryData(blockedSources = setOf(9L))
+        val pc = LibraryData(
+            saved = listOf(a, adult),
+            seen = mapOf(adult.key to adult),
+            progress = mapOf(adult.key to Progress("/c1", "Chapter 1", 0, at = 1)),
+        )
+        for (merged in listOf(mergeLibraries(phone, pc), mergeLibraries(pc, phone))) {
+            merged.saved shouldBe listOf(a)
+            merged.seen shouldBe emptyMap()
+            merged.progress shouldBe emptyMap()
+            merged.blockedSources shouldBe setOf(9L)
+        }
+    }
 }

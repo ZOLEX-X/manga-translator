@@ -209,8 +209,7 @@ private fun SourcesTab(openExtensions: () -> Unit) {
     val pinned = pinnedSourceIds(pinPref)
     var query by rememberSaveable { mutableStateOf("") }
     var removing by remember { mutableStateOf<InstalledExtension?>(null) }
-    val showNsfw by Rawi.settings.showNsfw.state.collectAsState()
-    val all = installed.filter { it.error == null && (showNsfw || !it.nsfw) }.flatMap { ext -> ext.sources.map { ext to it } }
+    val all = installed.filter { it.error == null }.flatMap { ext -> ext.sources.map { ext to it } }
     // Picked languages first, so turning one off is easy.
     val languages = all.map { it.second.lang }.filter { it !in MULTI }.distinct()
         .sortedWith(compareBy({ it !in chosen }, { languageName(it) }))
@@ -358,7 +357,6 @@ private fun ExtensionsTab() {
     val barPref by Rawi.settings.barLangs.state.collectAsState()
     val bar = chosenLanguages(barPref)
     var editingLanguages by remember { mutableStateOf(false) }
-    val showNsfw by Rawi.settings.showNsfw.state.collectAsState()
     var addingRepo by remember { mutableStateOf(false) }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
     var error by remember { mutableStateOf<String?>(null) }
@@ -367,7 +365,6 @@ private fun ExtensionsTab() {
 
     val installedByPkg = installed.associateBy { it.pkg }
     val available = repos.flatMap { it.extensions }
-        .filter { showNsfw || !it.nsfw }
         .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
     val languages = available.map { it.lang }.distinct().sortedBy { if (it == "all") "" else it }
     // With no language chip tapped, the list shows the languages picked in the Sources tab.
@@ -548,7 +545,6 @@ private fun AvailableRow(ext: RepoExtension, busy: Boolean, onInstall: () -> Uni
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(ext.name)
-                if (ext.nsfw) Badge(Modifier.padding(start = 6.dp)) { Text("18+") }
             }
         },
         supportingContent = { Text("${languageName(ext.lang)} · v${ext.versionName}") },

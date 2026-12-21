@@ -105,7 +105,7 @@ import io.github.zolexx.rawi.ui.theme.scheme
 
 /** The pages of Settings, listed on its first page. */
 private enum class Section(val title: String, val summary: String) {
-    LOOK("Appearance", "Theme, colors, text size, 18+ sources"),
+    LOOK("Appearance", "Theme, colors, text size"),
     READER("Reader", "Reading mode, page turning, sharpening, panel by panel, comparing, screen"),
     TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
     READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
@@ -218,8 +218,6 @@ private fun LazyListScope.lookRows() {
     }
     item { ChoiceRow("Text size", Rawi.settings.textSize, TextSize.entries) { it.label } }
     item {
-        val nsfw by Rawi.settings.showNsfw.state.collectAsState()
-        SwitchRow("Show 18+ sources", "Off hides adult extensions and their sources everywhere", nsfw) { Rawi.settings.showNsfw.set(it) }
     }
 }
 

@@ -54,7 +54,26 @@ internal data class LibraryData(
     /** When each series was last saved or removed, so a sync knows which came last. */
     val savedAt: Map<String, Long> = emptyMap(),
     val removedAt: Map<String, Long> = emptyMap(),
+    /** Sources removed for being 18+: their series are gone and never come back, not even from a sync. */
+    val blockedSources: Set<Long> = emptySet(),
 )
+
+/** This library without any series from [LibraryData.blockedSources]. */
+internal fun LibraryData.withoutBlocked(): LibraryData {
+    if (blockedSources.isEmpty()) return this
+    fun ok(key: String) = key.substringBefore('|').toLongOrNull() !in blockedSources
+    return copy(
+        saved = saved.filter { it.sourceId !in blockedSources },
+        progress = progress.filterKeys(::ok),
+        readChapters = readChapters.filterKeys(::ok),
+        chapters = chapters.filterKeys(::ok),
+        seen = seen.filterKeys(::ok),
+        mangaLists = mangaLists.filterKeys(::ok),
+        tracks = tracks.filterKeys(::ok),
+        savedAt = savedAt.filterKeys(::ok),
+        removedAt = removedAt.filterKeys(::ok),
+    )
+}
 
 /**
  * Two devices' libraries made one: the latest save or removal of a series wins, the latest place
@@ -84,7 +103,8 @@ internal fun mergeLibraries(mine: LibraryData, other: LibraryData): LibraryData 
         tracks = merge(mine.tracks, other.tracks) { a, b -> b + a },
         savedAt = savedAt,
         removedAt = removedAt,
-    )
+        blockedSources = mine.blockedSources + other.blockedSources,
+    ).withoutBlocked()
 }
 
 data class HistoryEntry(val manga: MangaRef, val progress: Progress)
@@ -149,6 +169,12 @@ class Library(context: Context) {
     fun mergeJson(json: String) {
         val other = Rawi.json.decodeFromString(LibraryData.serializer(), json)
         update { mergeLibraries(it, other) }
+    }
+
+    /** Removes every series from these (18+) sources, now and in every later sync. */
+    fun blockSources(ids: Set<Long>) {
+        if (ids.isEmpty() || data.value.blockedSources.containsAll(ids)) return
+        update { it.copy(blockedSources = it.blockedSources + ids).withoutBlocked() }
     }
 
     fun progress(manga: MangaRef): Progress? = data.value.progress[manga.key]

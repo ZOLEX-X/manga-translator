@@ -112,7 +112,7 @@ private val TranslateEngine.desktopNote: String
 
 /** The pages of Settings, listed on its first page. */
 private enum class Section(val title: String, val summary: String) {
-    LOOK("Appearance", "Interface size, theme, colors, text size, 18+ sources"),
+    LOOK("Appearance", "Interface size, theme, colors, text size"),
     READER("Reader", "Reading mode, page width, sharpening, panel by panel, auto-scroll, comparing, keys"),
     TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
     READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
@@ -234,8 +234,6 @@ private fun LazyListScope.lookRows() {
     }
     item { ChoiceRow("Text size", s.textSize, TextSize.entries) { it.label } }
     item {
-        val nsfw by s.showNsfw.state.collectAsState()
-        SwitchRow("Show 18+ sources", "Off hides adult extensions and their sources everywhere", nsfw) { s.showNsfw.set(it) }
     }
 }
 

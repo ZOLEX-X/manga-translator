@@ -360,22 +360,18 @@ object Sync {
             _installing.value = "Getting ${missing.size} source(s) from $from…"
             if (refresh || Rawi.extensions.repos.value.isEmpty()) runCatching { Rawi.extensions.refreshRepos() }
             val available = Rawi.extensions.repos.value.flatMap { it.extensions }
-            val adult = Rawi.settings.showNsfw.get()
             var done = 0
-            var hidden = 0
+            var notListed = 0
             val failed = mutableListOf<String>()
             for (pkg in missing) {
-                val ext = available.firstOrNull { it.pkg == pkg }
-                when {
-                    ext == null -> failed += pkg.substringAfterLast('.')
-                    ext.nsfw && !adult -> hidden++
-                    else -> runCatching { Rawi.extensions.install(ext) }.onSuccess { done++ }.onFailure { failed += ext.name }
-                }
+                // Not named: 18+ sources are left out of the repos, and an older device may still send them.
+                val ext = available.firstOrNull { it.pkg == pkg } ?: run { notListed++; null } ?: continue
+                runCatching { Rawi.extensions.install(ext) }.onSuccess { done++ }.onFailure { failed += ext.name }
             }
             _installing.value = buildString {
                 append("Installed $done source(s) from $from.")
-                if (hidden > 0) append(" Skipped $hidden 18+ source(s); turn on Show 18+ sources to get them.")
-                if (failed.isNotEmpty()) append(" Couldn't get: ${failed.joinToString()} (not in your repos, or the download failed).")
+                if (notListed > 0) append(" $notListed aren't in your repos.")
+                if (failed.isNotEmpty()) append(" Couldn't download: ${failed.joinToString()}.")
             }
         }
     }

@@ -76,7 +76,7 @@ class ExtensionManager(private val context: Context) {
     fun source(id: Long): Source? = _installed.value.firstNotNullOfOrNull { ext -> ext.sources.firstOrNull { it.id == id } }
 
     /** Working sources, leaving out adult ones unless Settings shows them. */
-    val allSources: List<Source> get() = _installed.value.filter { it.error == null && (Rawi.settings.showNsfw.get() || !it.nsfw) }.flatMap { it.sources }
+    val allSources: List<Source> get() = _installed.value.filter { it.error == null }.flatMap { it.sources }
 
     fun repoUrls(): List<String> = Rawi.settings.repos.get().lines().map(String::trim).filter(String::isNotEmpty)
 
@@ -106,12 +106,16 @@ class ExtensionManager(private val context: Context) {
     suspend fun reload() = withContext(Dispatchers.IO) {
         lock.withLock {
             _loading.value = true
-            val privates = dir.listFiles { f -> f.name.endsWith(".ext") }.orEmpty().mapNotNull { loadPrivate(it) }
+            // Rawi has no 18+ sources: any that were installed before are deleted.
+            val (adult, privates) = dir.listFiles { f -> f.name.endsWith(".ext") }.orEmpty().mapNotNull { loadPrivate(it) }
+                .partition { it.nsfw }
+            adult.forEach { File(dir, "${it.pkg}.ext").apply { setWritable(true) }.delete() }
             val privatePkgs = privates.map { it.pkg }.toSet()
             val shared = sharedPackages().filter { it.packageName !in privatePkgs }.mapNotNull { info ->
                 runCatching { load(info, info.applicationInfo!!, isPrivate = false) }.getOrNull()
             }
-            _installed.value = (privates + shared).sortedBy { it.name.lowercase() }
+            Rawi.library.blockSources((adult + shared.filter { it.nsfw }).flatMap { e -> e.sources.map { it.id } }.toSet())
+            _installed.value = (privates + shared.filterNot { it.nsfw }).sortedBy { it.name.lowercase() }
             _loading.value = false
         }
     }

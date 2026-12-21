@@ -84,7 +84,7 @@ class ExtensionManager(private val context: Context) {
     fun source(id: Long): Source? = _installed.value.firstNotNullOfOrNull { ext -> ext.sources.firstOrNull { it.id == id } }
 
     /** Working sources, leaving out adult ones unless Settings shows them. */
-    val allSources: List<Source> get() = _installed.value.filter { it.error == null && (Rawi.settings.showNsfw.get() || !it.nsfw) }.flatMap { it.sources }
+    val allSources: List<Source> get() = _installed.value.filter { it.error == null }.flatMap { it.sources }
 
     fun repoUrls(): List<String> = Rawi.settings.repos.get().lines().map(String::trim).filter(String::isNotEmpty)
 
@@ -99,8 +99,17 @@ class ExtensionManager(private val context: Context) {
     suspend fun reload() = withContext(Dispatchers.IO) {
         lock.withLock {
             _loading.value = true
-            val metas = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+            // Rawi has no 18+ sources: any that were installed before are deleted (their jar goes below).
+            val (adult, metas) = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
                 .mapNotNull { runCatching { Rawi.json.decodeFromString(ExtensionMeta.serializer(), it.readText()) }.getOrNull() }
+                .partition { it.nsfw }
+            for (meta in adult) {
+                // Loaded once to learn its source ids, so its series leave the library too.
+                Rawi.library.blockSources(load(meta).sources.map { it.id }.toSet())
+                loaders.remove(meta.pkg)?.close()
+                File(dir, "${meta.pkg}.json").delete()
+                File(dir, "${meta.pkg}.png").delete()
+            }
             val current = _installed.value.associateBy { it.pkg }
             _installed.value = metas.map { meta ->
                 current[meta.pkg]?.takeIf { it.versionCode == meta.versionCode && it.error == null } ?: load(meta)
@@ -167,6 +176,9 @@ class ExtensionManager(private val context: Context) {
         val classes = info.meta[META_CLASS].orEmpty().split(';').map(String::trim).filter(String::isNotEmpty)
             .map { if (it.startsWith('.')) info.packageName + it else it }
         check(classes.isNotEmpty()) { "The extension names no sources" }
+        check(info.meta[META_NSFW] != "1" && (info.meta[META_CONTENT_WARNING]?.toIntOrNull() ?: 0) == 0) {
+            "Rawi doesn't allow 18+ sources"
+        }
         dir.mkdirs()
         val jar = File(dir, "${info.packageName}-${info.versionCode}.jar")
         val part = File(dir, jar.name + ".part")
