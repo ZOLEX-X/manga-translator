@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import eu.kanade.tachiyomi.source.ConfigurableSource
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -137,6 +139,9 @@ fun SourceScreen(sourceId: Long, initialQuery: String? = null) {
                 navigationIcon = { IconButton({ nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     CoverSizeControl()
+                    if (source is ConfigurableSource) {
+                        IconButton({ nav.push(Screen.SourceSettings(source.id)) }) { Icon(Icons.Default.Settings, "Source settings") }
+                    }
                     (source as? HttpSource)?.let { http ->
                         TextButton({ nav.push(Screen.Web(http.baseUrl)) }) { Text("WebView") }
                     }

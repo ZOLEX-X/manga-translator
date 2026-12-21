@@ -39,6 +39,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -57,12 +58,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.github.zolexx.rawi.Rawi
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.heightIn
+import io.github.zolexx.rawi.translate.SeriesMemory
+import io.github.zolexx.rawi.translate.TranslateIcon
+import java.io.File
 import io.github.zolexx.rawi.data.DownloadInfo
 import io.github.zolexx.rawi.data.DownloadProgress
 import io.github.zolexx.rawi.data.DownloadTask
@@ -146,6 +155,7 @@ fun MangaScreen(ref: MangaRef, resume: Boolean = false) {
     val oldestFirst by Rawi.settings.chapterOldestFirst.state.collectAsState()
     val unreadOnly by Rawi.settings.chapterUnreadOnly.state.collectAsState()
     var tracking by remember { mutableStateOf(false) }
+    var editingNames by remember { mutableStateOf(false) }
     val downloaded by Rawi.downloads.done.collectAsState()
     val queue by Rawi.downloads.queue.collectAsState()
     val downloading by Rawi.downloads.progress.collectAsState()
@@ -294,6 +304,14 @@ fun MangaScreen(ref: MangaRef, resume: Boolean = false) {
                         )
                     }
                 }
+                item {
+                    AssistChip(
+                        { editingNames = true },
+                        label = { Text("Names & terms") },
+                        leadingIcon = { Icon(TranslateIcon, null, Modifier.size(18.dp)) },
+                        modifier = Modifier.padding(start = 16.dp),
+                    )
+                }
                 details?.genre?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.takeIf { it.isNotEmpty() }?.let { genres ->
                     item {
                         SideRow(contentPadding = PaddingValues(horizontal = 16.dp), spacing = 6.dp) {
@@ -435,6 +453,79 @@ fun MangaScreen(ref: MangaRef, resume: Boolean = false) {
     }
     if (pickingLists) ListPickerDialog(current) { pickingLists = false }
     if (tracking) TrackingDialog(current, chapters.orEmpty()) { tracking = false }
+    if (editingNames) NamesDialog(ref.seriesId) { editingNames = false }
+}
+
+/**
+ * The series' names and terms, kept the same in every translation: Google gets them as fixed words
+ * and the AI as its glossary. The AI adds the ones it meets; the user can add, fix or remove them.
+ */
+@Composable
+private fun NamesDialog(seriesId: Long, onDismiss: () -> Unit) {
+    val memory = remember { SeriesMemory.forSeries(File(Rawi.app.filesDir, "translate_memory"), seriesId) }
+    var terms by remember { mutableStateOf(memory.glossary) }
+    // The term being edited; "" adds a new one.
+    var editing by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Names & terms") },
+        text = {
+            Column {
+                Text(
+                    "Every translation of this series uses these. AI translation adds the names it meets; add or fix any here.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (terms.isEmpty()) Text("None yet.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val list = rememberLazyListState()
+                ScrollBox(list, Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
+                    LazyColumn(state = list) {
+                        items(terms.entries.toList(), key = { it.key }) { (term, translation) ->
+                            ListItem(
+                                headlineContent = { Text(translation) },
+                                supportingContent = { Text(term) },
+                                trailingContent = {
+                                    IconButton({
+                                        memory.setTerm(term, null)
+                                        terms = memory.glossary
+                                    }) { Icon(Icons.Default.Delete, "Remove $term") }
+                                },
+                                modifier = Modifier.clickable { editing = term },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Done") } },
+        dismissButton = { TextButton({ editing = "" }) { Text("Add") } },
+    )
+    editing?.let { old ->
+        var term by remember(old) { mutableStateOf(old) }
+        var translation by remember(old) { mutableStateOf(terms[old].orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (old.isEmpty()) "Add a name or term" else "Edit") },
+            text = {
+                Column {
+                    OutlinedTextField(term, { term = it }, Modifier.fillMaxWidth(), label = { Text("As written in the original") }, singleLine = true)
+                    OutlinedTextField(
+                        translation, { translation = it }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                        label = { Text("Translation") }, singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    if (old.isNotEmpty() && old != term.trim()) memory.setTerm(old, null)
+                    memory.setTerm(term.trim(), translation)
+                    terms = memory.glossary
+                    editing = null
+                }, enabled = term.isNotBlank() && translation.isNotBlank()) { Text("Save") }
+            },
+            dismissButton = { TextButton({ editing = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 /** A chapter's download state: tap to download, tap a waiting one to cancel. */

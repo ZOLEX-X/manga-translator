@@ -1,6 +1,8 @@
 package io.github.zolexx.rawi
 
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.ConfigurableSource
+import io.github.zolexx.rawi.ui.sourcePreferenceScreen
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.github.zolexx.rawi.ext.ApkFile
 import kotlinx.coroutines.runBlocking
@@ -30,8 +32,10 @@ class ExtensionLoadTest {
                 check(ext.error == null) { ext.error!! }
                 val first = ext.sources.first()
                 (first as? CatalogueSource)?.getFilterList()
+                // The source settings screen builds from what the extension adds to it.
+                val settings = ext.sources.filterIsInstance<ConfigurableSource>().sumOf { sourcePreferenceScreen(Rawi.app, it).preferenceCount }
                 val popular = runCatching { runBlocking { (first as? HttpSource)?.getPopularManga(1) } }
-                "OK ${apk.name}: ${ext.sources.size} source(s), ${first.name} (${first.lang}) " +
+                "OK ${apk.name}: ${ext.sources.size} source(s), ${first.name} (${first.lang}), $settings setting(s) " +
                     "popular -> ${popular.fold({ "${it?.mangas?.size} manga" }, { e -> var r: Throwable = e; while (r.cause != null) r = r.cause!!; r.javaClass.simpleName + ": " + r.message?.take(120) + " @ " + r.stackTrace.take(3).joinToString(" < ") })}"
             }.getOrElse { e ->
                 var root: Throwable = e

@@ -26,6 +26,18 @@ class SeriesMemory private constructor(private val file: File, private var data:
         val glossary = merged.entries.toList().takeLast(MAX_TERMS).associate { it.toPair() }
         val spoken = lines.mapNotNull { (original, translation) -> translation?.let { "$original => $it" } }
         data = Data(glossary, (data.recentLines + spoken).takeLast(MAX_LINES))
+        save()
+    }
+
+    /** Sets how [term] is translated, as the user typed it; null removes it. */
+    @Synchronized
+    fun setTerm(term: String, translation: String?) {
+        val glossary = data.glossary - term
+        data = data.copy(glossary = if (translation.isNullOrBlank()) glossary else glossary + (term to translation.trim()))
+        save()
+    }
+
+    private fun save() {
         file.parentFile?.mkdirs()
         file.writeText(json.encodeToString(Data.serializer(), data))
     }

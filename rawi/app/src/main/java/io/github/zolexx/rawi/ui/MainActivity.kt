@@ -53,6 +53,7 @@ import io.github.zolexx.rawi.data.MangaRef
 import io.github.zolexx.rawi.ui.screens.GlobalSearchScreen
 import io.github.zolexx.rawi.ui.screens.HomeScreen
 import io.github.zolexx.rawi.ui.screens.MangaScreen
+import io.github.zolexx.rawi.ui.screens.SourceSettingsScreen
 import io.github.zolexx.rawi.ui.screens.ReaderScreen
 import io.github.zolexx.rawi.ui.screens.SourceScreen
 import io.github.zolexx.rawi.ui.screens.WebViewScreen
@@ -65,6 +66,7 @@ sealed interface Screen {
     data class Manga(val ref: MangaRef, val resume: Boolean = false) : Screen
     class Reader(val ref: MangaRef, val chapters: List<SChapter>, val index: Int, val page: Int = 0) : Screen
     data class Web(val url: String) : Screen
+    data class SourceSettings(val sourceId: Long) : Screen
     data class GlobalSearch(val query: String = "") : Screen
 }
 
@@ -175,6 +177,7 @@ class MainActivity : FragmentActivity() {
                                     is Screen.Manga -> MangaScreen(screen.ref, screen.resume)
                                     is Screen.Reader -> ReaderScreen(screen)
                                     is Screen.Web -> WebViewScreen(screen.url)
+                                    is Screen.SourceSettings -> SourceSettingsScreen(screen.sourceId)
                                     is Screen.GlobalSearch -> GlobalSearchScreen(screen.query)
                                 }
                             }

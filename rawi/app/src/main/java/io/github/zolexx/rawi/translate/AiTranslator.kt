@@ -270,12 +270,19 @@ object AiPrompt {
         - Write natural, short dialogue that fits a speech bubble.
         - Return null for text that should stay as drawn: sound effects and onomatopoeia drawn as art
           (like WHISH, BOOM, ゴゴゴ), signatures, watermarks, credits and random OCR noise.
-        - If a bubble is already in $targetName, return it as it is.
+        - If a bubble is already in $targetName, return it as it is.${styleRule(targetName)}
         Answer with only a JSON object:
         {"translations": [one string or null per bubble, same order and same count],
          "glossary": {"name or term as in the source": "its $targetName form"}}
         Put in the glossary only character names, places, titles, skills and other recurring terms found on this page.
     """.trimIndent()
+
+    // Extra guidance for languages where literal translations read badly.
+    private fun styleRule(targetName: String) = when (targetName) {
+        "Arabic" -> "\n        - Write clear, simple Modern Standard Arabic, the way good Arabic fan translations read; " +
+            "use Arabic punctuation (، ؟ !), keep each name in the same Arabic spelling every time, and add no diacritics."
+        else -> ""
+    }
 
     fun user(texts: List<String>, glossary: Map<String, String>, recentLines: List<String>): String = buildString {
         if (glossary.isNotEmpty()) {

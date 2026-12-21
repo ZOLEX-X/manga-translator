@@ -15,6 +15,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import eu.kanade.tachiyomi.source.preferenceKey
 import io.github.zolexx.rawi.R
 import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.work.UpdateWorker
@@ -55,3 +56,11 @@ fun SideRow(
 
 /** The cover size slider of the cover grids. Desktop only for now; phones keep the default size. */
 @Composable fun CoverSizeControl() {}
+
+/** A source's settings screen, filled in by its extension; values go to the source's own preferences. */
+@android.annotation.SuppressLint("RestrictedApi")
+fun sourcePreferenceScreen(context: Context, source: eu.kanade.tachiyomi.source.ConfigurableSource): androidx.preference.PreferenceScreen {
+    val manager = androidx.preference.PreferenceManager(context)
+    manager.sharedPreferencesName = source.preferenceKey()
+    return manager.createPreferenceScreen(context).also(source::setupPreferenceScreen)
+}

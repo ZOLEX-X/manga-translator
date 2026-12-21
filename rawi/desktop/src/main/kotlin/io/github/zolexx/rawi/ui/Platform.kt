@@ -134,3 +134,7 @@ fun CoverSizeControl() {
         )
     }
 }
+
+/** A source's settings screen, filled in by its extension; values go to the source's own preferences. */
+fun sourcePreferenceScreen(context: Context, source: eu.kanade.tachiyomi.source.ConfigurableSource): androidx.preference.PreferenceScreen =
+    androidx.preference.PreferenceScreen(context, source.getSourcePreferences()).also(source::setupPreferenceScreen)

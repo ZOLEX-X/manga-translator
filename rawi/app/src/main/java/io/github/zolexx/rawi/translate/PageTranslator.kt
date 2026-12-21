@@ -57,6 +57,8 @@ data class TranslateConfig(
         get() = listOf(
             PageTranslator.VERSION, engine, source, target, font,
             if (engine == TranslateEngine.AI) "$provider:$model:${glossary.hashCode()}" else "",
+            // Google pages translate again when the series' names change; with none, older pages still count.
+            if (engine == TranslateEngine.GOOGLE) seriesGlossary(this).takeIf { it.isNotEmpty() }?.hashCode()?.toString().orEmpty() else "",
         ).joinToString("|")
 
     companion object {
@@ -167,7 +169,7 @@ object PageTranslator {
         }
         if (online !is GoogleWebTranslator) {
             try {
-                return GoogleWebTranslator(Rawi.network.client).translate(inputs, "auto", config.target.code)
+                return GoogleWebTranslator(Rawi.network.client, seriesGlossary(config)).translate(inputs, "auto", config.target.code)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -179,11 +181,11 @@ object PageTranslator {
 
     private fun onlineTranslator(config: TranslateConfig): PageTextTranslator? = when (config.engine) {
         TranslateEngine.OFFLINE -> null
-        TranslateEngine.GOOGLE -> GoogleWebTranslator(Rawi.network.client)
+        TranslateEngine.GOOGLE -> GoogleWebTranslator(Rawi.network.client, seriesGlossary(config))
         TranslateEngine.AI -> {
             val needsKey = config.provider != AiProvider.LOCAL && config.provider != AiProvider.CUSTOM
             if (config.apiKey.isEmpty() && needsKey) {
-                GoogleWebTranslator(Rawi.network.client)
+                GoogleWebTranslator(Rawi.network.client, seriesGlossary(config))
             } else {
                 AiTranslator(
                     client = Rawi.network.client,

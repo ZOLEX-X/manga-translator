@@ -62,6 +62,7 @@ import io.github.zolexx.rawi.ui.rawiMarkImage
 import io.github.zolexx.rawi.ui.screens.BrowseScreen
 import io.github.zolexx.rawi.ui.screens.GlobalSearchScreen
 import io.github.zolexx.rawi.ui.screens.HistoryScreen
+import io.github.zolexx.rawi.ui.screens.SourceSettingsScreen
 import io.github.zolexx.rawi.ui.screens.LibraryScreen
 import io.github.zolexx.rawi.ui.screens.MangaScreen
 import io.github.zolexx.rawi.ui.screens.ReaderScreen
@@ -134,6 +135,7 @@ private fun App(nav: Navigator) {
                         when (val screen = entry.screen) {
                             Screen.Home -> HomeScreen()
                             is Screen.Source -> SourceScreen(screen.sourceId, screen.query)
+                            is Screen.SourceSettings -> SourceSettingsScreen(screen.sourceId)
                             is Screen.Manga -> MangaScreen(screen.ref, screen.resume)
                             is Screen.Reader -> ReaderScreen(screen)
                             is Screen.GlobalSearch -> GlobalSearchScreen(screen.query)
