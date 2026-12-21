@@ -52,3 +52,6 @@ fun SideRow(
     spacing: Dp = 8.dp,
     content: LazyListScope.() -> Unit,
 ) = LazyRow(modifier, contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(spacing), content = content)
+
+/** The cover size slider of the cover grids. Desktop only for now; phones keep the default size. */
+@Composable fun CoverSizeControl() {}

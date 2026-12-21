@@ -18,7 +18,7 @@ JDK_SHA256=45d3e8ecc2c8b32e4e2d0e544590c403835be233cf2f57f423157021c62c5f89
 CACHE=${RAWI_WIN_CACHE:-$HOME/.cache/rawi-windows}
 TESSDATA=${RAWI_TESSDATA:-/usr/share/tesseract-ocr/5/tessdata}
 OCR_LANGS="eng jpn jpn_vert kor chi_sim chi_sim_vert hin"
-MODULES=java.base,java.desktop,java.logging,java.net.http,java.sql,java.naming,java.management,java.xml,java.prefs,java.scripting,jdk.dynalink,jdk.crypto.ec,jdk.crypto.mscapi,jdk.unsupported,jdk.zipfs,jdk.charsets,jdk.localedata,jdk.accessibility
+MODULES=java.base,java.desktop,java.logging,java.net.http,java.sql,java.naming,java.management,jdk.management,java.xml,java.prefs,java.scripting,jdk.dynalink,jdk.crypto.ec,jdk.crypto.mscapi,jdk.unsupported,jdk.zipfs,jdk.charsets,jdk.localedata,jdk.accessibility
 
 mkdir -p "$CACHE"
 JDK="$CACHE/jdk-21.0.9"
@@ -48,6 +48,22 @@ cp -r "$BUILD/windows/app" "$DIST/app"
 cp -r "$BUILD/windows/ocr" "$DIST/ocr"
 mkdir -p "$DIST/ocr/tessdata"
 for lang in $OCR_LANGS; do cp "$TESSDATA/$lang.traineddata" "$DIST/ocr/tessdata/"; done
+
+# The runtime must hold every module the app classes use; a missing one only fails on Windows, as
+# NoClassDefFoundError. java.compiler (annotations) and java.instrument (a debug agent) are never loaded.
+echo "Checking the runtime's modules..."
+CLS="$BUILD/windows/jdeps"
+rm -rf "$CLS" && mkdir -p "$CLS"
+for jar in "$DIST"/app/*.jar; do (cd "$CLS" && unzip -qo "$jar"); done
+rm -rf "$CLS/META-INF" && find "$CLS" -name module-info.class -delete
+NEED=$(jdeps --ignore-missing-deps --print-module-deps -q "$CLS")
+for m in ${NEED//,/ }; do
+    case ",$MODULES,java.compiler,java.instrument," in
+        *",$m,"*) ;;
+        *) echo "The runtime is missing module $m: add it to MODULES"; exit 1 ;;
+    esac
+done
+rm -rf "$CLS"
 
 echo "Making the Java runtime..."
 jlink --module-path "$JDK/jmods" --add-modules "$MODULES" \

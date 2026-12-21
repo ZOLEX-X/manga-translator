@@ -54,6 +54,9 @@ val UI_SCALES = listOf(0.8f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
 /** Auto-scroll speeds, in screen points per second; 80 is shown as 1×. */
 val AUTO_SCROLL_SPEEDS = listOf(20f, 40f, 60f, 80f, 100f, 120f, 160f, 240f, 320f)
 
+/** Cover sizes the cover size slider offers, in dp. */
+val COVER_SIZES = 70f..260f
+
 const val ANILIST_CLIENT_ID = ""
 const val MAL_CLIENT_ID = ""
 
@@ -98,6 +101,8 @@ class Settings(context: Context) {
     /** Chapter list order and filter. Sources list chapters newest first. */
     val chapterOldestFirst = bool("chapter_oldest_first", false)
     val chapterUnreadOnly = bool("chapter_unread_only", false)
+    /** Smallest cover width in the cover grids, in dp; the grids fit as many as they can. */
+    val coverSize = float("cover_size", 110f)
 
     val translateOn = bool("translate_on", true)
     val translateSource = enum("translate_source", TranslateSource.AUTO)

@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -44,6 +45,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.ui.CoverSizeControl
 import io.github.zolexx.rawi.data.MangaRef
 import io.github.zolexx.rawi.ui.FilterIcon
 import io.github.zolexx.rawi.ui.LocalNav
@@ -127,12 +129,14 @@ fun SourceScreen(sourceId: Long, initialQuery: String? = null) {
     }
     LaunchedEffect(nearEnd, items.size) { if (nearEnd && items.isNotEmpty()) loadMore() }
 
+    val coverSize by Rawi.settings.coverSize.state.collectAsState()
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(source.name) },
                 navigationIcon = { IconButton({ nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    CoverSizeControl()
                     (source as? HttpSource)?.let { http ->
                         TextButton({ nav.push(Screen.Web(http.baseUrl)) }) { Text("WebView") }
                     }
@@ -142,7 +146,7 @@ fun SourceScreen(sourceId: Long, initialQuery: String? = null) {
     ) { padding ->
         ScrollBox(grid) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
+                columns = GridCells.Adaptive(coverSize.dp),
                 state = grid,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = padding.calculateTopPadding(), bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

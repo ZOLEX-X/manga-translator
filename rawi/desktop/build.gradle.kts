@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
-version = "0.4"
+version = "0.5"
 
 kotlin {
     compilerOptions {

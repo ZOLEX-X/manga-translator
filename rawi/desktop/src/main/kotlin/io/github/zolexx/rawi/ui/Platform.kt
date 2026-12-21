@@ -18,6 +18,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.width
+import io.github.zolexx.rawi.data.COVER_SIZES
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -115,5 +119,20 @@ fun SideRow(
         if (state.canScrollForward || state.canScrollBackward) {
             HorizontalScrollbar(rememberScrollbarAdapter(state), Modifier.fillMaxWidth().padding(horizontal = 12.dp))
         }
+    }
+}
+
+/** A small slider in the top bar: drag left for small covers (more on screen), right for big ones. */
+@Composable
+fun CoverSizeControl() {
+    val size by Rawi.settings.coverSize.state.collectAsState()
+    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Text("Cover size", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+        androidx.compose.material3.Slider(
+            value = size,
+            onValueChange = { Rawi.settings.coverSize.set(it) },
+            modifier = Modifier.width(160.dp).padding(horizontal = 8.dp),
+            valueRange = COVER_SIZES,
+        )
     }
 }

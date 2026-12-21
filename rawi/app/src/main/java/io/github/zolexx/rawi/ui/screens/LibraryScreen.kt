@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.ui.CoverSizeControl
 import io.github.zolexx.rawi.data.MangaRef
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.MangaCard
@@ -71,6 +72,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
     var picking by remember { mutableStateOf<MangaRef?>(null) }
     val shown = if (list == null) saved else saved.filter { list in Rawi.library.listsOf(it) }
 
+    val coverSize by Rawi.settings.coverSize.state.collectAsState()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -82,6 +84,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
                     }
                 },
                 actions = {
+                    CoverSizeControl()
                     if (anyHidden) {
                         IconButton({
                             if (showHidden) Rawi.library.showHidden.value = false else unlockHiddenLists(context)
@@ -134,7 +137,7 @@ fun LibraryScreen(openBrowse: () -> Unit) {
             ScrollBox(libraryGrid) {
                 LazyVerticalGrid(
                     state = libraryGrid,
-                    columns = GridCells.Adaptive(110.dp),
+                    columns = GridCells.Adaptive(coverSize.dp),
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),

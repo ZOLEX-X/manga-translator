@@ -53,6 +53,9 @@ class Pref<T>(
 }
 
 /** Client IDs of the Rawi apps registered on AniList and MyAnimeList; empty until they exist. */
+/** Cover sizes the cover size slider offers, in dp. */
+val COVER_SIZES = 70f..260f
+
 const val ANILIST_CLIENT_ID = ""
 const val MAL_CLIENT_ID = ""
 
@@ -110,6 +113,8 @@ class Settings(context: Context) {
     /** Chapter list order and filter. Sources list chapters newest first. */
     val chapterOldestFirst = bool("chapter_oldest_first", false)
     val chapterUnreadOnly = bool("chapter_unread_only", false)
+    /** Smallest cover width in the cover grids, in dp; the grids fit as many as they can. */
+    val coverSize = float("cover_size", 110f)
 
     /** Save downloaded chapters translated, with the translation settings at download time. */
     val translateDownloads = bool("translate_downloads", true)
