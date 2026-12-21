@@ -242,8 +242,13 @@ object PageTranslator {
             val fill = Paint().apply { isAntiAlias = true }
             for (bubble in bubbles) {
                 if (bubble.translation.isBlank()) continue
-                // Over art the sampled color is noise, so the caption gets a clean white box.
-                val background = if (bubble.flat) sampleBackground(img, bubble.box).first else WHITE
+                // Over art the sampled color is noise, so the caption gets a clean box: dark over dark art.
+                val sampled = sampleBackground(img, bubble.box).first
+                val background = when {
+                    bubble.flat -> sampled
+                    luminance(sampled) < 80 -> DARK_BOX
+                    else -> WHITE
+                }
                 fill.color = background
                 val cover = bubble.box.inflate(if (bubble.flat) 4f else 8f)
                 val radius = if (bubble.flat) 6f else 14f
@@ -374,4 +379,5 @@ object PageTranslator {
 
     private const val WHITE = -0x1
     private const val BLACK = -0x1000000
+    private const val DARK_BOX = -0xefeff0 // 0xFF101010
 }

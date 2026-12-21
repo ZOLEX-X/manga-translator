@@ -19,6 +19,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import io.github.zolexx.rawi.data.PAGE_SIZES
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledIconToggleButton
@@ -130,7 +141,7 @@ private const val IDLE_CAP_MS = 120_000L
 /** Tall webtoon pages are cut into pieces this tall; graphics cards can't draw much taller images. */
 private const val SLICE = 4096
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun ReaderScreen(screen: Screen.Reader) {
     val nav = LocalNav.current
@@ -164,6 +175,10 @@ fun ReaderScreen(screen: Screen.Reader) {
         paused = false
         pauseDownAt = 0L
     }
+    // Page size, kept per series: the buttons in the bottom bar or Ctrl + mouse wheel change it.
+    val sizePref = remember(screen.ref.seriesId) { Rawi.settings.pageSize(screen.ref.seriesId) }
+    val pageSize by sizePref.state.collectAsState()
+    fun zoom(factor: Float) = sizePref.set(((pageSize * factor * 20).roundToInt() / 20f).coerceIn(PAGE_SIZES))
     fun changeSpeed(step: Int) {
         val i = AUTO_SCROLL_SPEEDS.indexOfFirst { it >= speed }.let { if (it < 0) AUTO_SCROLL_SPEEDS.lastIndex else it }
         Rawi.settings.autoScrollSpeed.set(AUTO_SCROLL_SPEEDS[(i + step).coerceIn(0, AUTO_SCROLL_SPEEDS.lastIndex)])
@@ -254,6 +269,13 @@ fun ReaderScreen(screen: Screen.Reader) {
             .background(Color.Black)
             .focusRequester(focus)
             .focusable()
+            // Seen before the pages, so Ctrl + wheel resizes instead of scrolling.
+            .onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { e ->
+                if (!e.keyboardModifiers.isCtrlPressed) return@onPointerEvent
+                val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (dy != 0f) zoom(if (dy < 0) 1.1f else 1 / 1.1f)
+                e.changes.forEach { it.consume() }
+            }
             .onPreviewKeyEvent { e ->
                 if (autoScroll && e.key.nativeKeyCode == pauseKey) {
                     when (e.type) {
@@ -305,6 +327,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             pages == 0 -> Message("This chapter has no pages", action = "Back" to { nav.pop() })
             mode == ReadingMode.WEBTOON -> WebtoonReader(
                 loader, translator, pages, current, turns,
+                zoom = pageSize,
                 hasNext = hasNext,
                 autoScroll = autoScroll && !paused,
                 speed = speed,
@@ -316,6 +339,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             )
             else -> PagedReader(
                 loader, translator, pages, current, turns,
+                zoom = pageSize,
                 rtl = mode == ReadingMode.PAGED_RTL,
                 onPage = { current = it },
                 onPastEnd = {
@@ -383,7 +407,7 @@ fun ReaderScreen(screen: Screen.Reader) {
         }
         if (pages != null && pages > 0) {
             AnimatedVisibility(menu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f), shape = MaterialTheme.shapes.large, modifier = Modifier.padding(16.dp).width(560.dp)) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f), shape = MaterialTheme.shapes.large, modifier = Modifier.padding(16.dp).width(760.dp)) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${current + 1} / $pages", style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.width(12.dp))
@@ -394,7 +418,15 @@ fun ReaderScreen(screen: Screen.Reader) {
                                 valueRange = 0f..(pages - 1).toFloat(),
                                 modifier = Modifier.weight(1f),
                             )
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
+                        Spacer(Modifier.width(12.dp))
+                        Text("Page size", style = MaterialTheme.typography.labelLarge)
+                        TextButton({ zoom(1 / 1.1f) }, enabled = pageSize > PAGE_SIZES.start) { Text("−", style = MaterialTheme.typography.titleLarge) }
+                        // Click the size to go back to normal.
+                        TextButton({ sizePref.set(1f) }) { Text("${(pageSize * 100).roundToInt()}%") }
+                        TextButton({ zoom(1.1f) }, enabled = pageSize < PAGE_SIZES.endInclusive) { Text("+", style = MaterialTheme.typography.titleLarge) }
                     }
                 }
             }
@@ -425,6 +457,7 @@ private fun WebtoonReader(
     count: Int,
     start: Int,
     turns: MutableSharedFlow<Int>,
+    zoom: Float,
     hasNext: Boolean,
     autoScroll: Boolean,
     speed: Float,
@@ -465,8 +498,17 @@ private fun WebtoonReader(
     }
     // The slider jumps here; scrolling itself also reports the page, so only jump when far off.
     LaunchedEffect(start) { if (kotlin.math.abs(start - list.firstVisibleItemIndex) > 1) list.scrollToItem(start) }
+    val sideways = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } }, contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.fillMaxHeight().width(maxWidth * width.fraction), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+        val pageWidth = maxWidth * width.fraction * zoom
+        // Pages wider than the window scroll sideways (Shift + wheel), starting from the middle.
+        val wide = pageWidth > maxWidth
+        LaunchedEffect(wide, pageWidth) { if (wide) sideways.scrollTo(sideways.maxValue / 2) }
+        LazyColumn(
+            Modifier.then(if (wide) Modifier.horizontalScroll(sideways) else Modifier).fillMaxHeight().width(pageWidth),
+            state = list,
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
             items(count) { index -> WebtoonPage(loader, translator, index) }
             item {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -505,6 +547,7 @@ private fun PagedReader(
     count: Int,
     current: Int,
     turns: MutableSharedFlow<Int>,
+    zoom: Float,
     rtl: Boolean,
     onPage: (Int) -> Unit,
     onPastEnd: () -> Unit,
@@ -538,8 +581,28 @@ private fun PagedReader(
     ) {
         val state = rememberPage(loader, translator, page)
         val full = state.full
+        // A zoomed page is dragged to see its edges; the pan resets on each page and size.
+        var pan by remember(page, zoom) { mutableStateOf(Offset.Zero) }
+        val maxX = constraints.maxWidth * (zoom - 1).coerceAtLeast(0f) / 2
+        val maxY = constraints.maxHeight * (zoom - 1).coerceAtLeast(0f) / 2
         if (full != null) {
-            Image(full, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            Image(
+                full, null,
+                Modifier.fillMaxSize()
+                    .pointerInput(page, zoom) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            pan = Offset((pan.x + drag.x).coerceIn(-maxX, maxX), (pan.y + drag.y).coerceIn(-maxY, maxY))
+                        }
+                    }
+                    .graphicsLayer {
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = pan.x
+                        translationY = pan.y
+                    },
+                contentScale = ContentScale.Fit,
+            )
         } else {
             PagePlaceholder(state, Modifier.fillMaxSize())
         }

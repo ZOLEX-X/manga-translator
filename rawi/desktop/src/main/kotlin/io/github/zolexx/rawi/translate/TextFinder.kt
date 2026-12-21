@@ -5,16 +5,17 @@ import kotlin.math.min
 
 /**
  * Finds the text on a comic page without reading it: dark, letter-sized shapes that sit close
- * together on a light background. Tesseract then reads each block on its own, cleaned of the art
- * around it, which works far better on comics than letting it lay out a whole page.
+ * together on a light background, then light letters on a dark one (white text in black bubbles).
+ * Tesseract then reads each block on its own, cleaned of the art around it, which works far better
+ * on comics than letting it lay out a whole page.
  */
 object TextFinder {
 
     /**
      * One block of text. [pixels] is a grayscale crop of [box] (row-major, [cropWidth] wide) that keeps
-     * only the block's letters; everything else is white.
+     * only the block's letters, dark; everything else is white. [light] when the letters were light on dark.
      */
-    class Block(val box: Box, val glyphHeight: Float, val pixels: ByteArray, val cropWidth: Int, val cropHeight: Int)
+    class Block(val box: Box, val glyphHeight: Float, val pixels: ByteArray, val cropWidth: Int, val cropHeight: Int, val light: Boolean = false)
 
     private const val DARK = 120
     private const val LIGHT = 180
@@ -22,6 +23,16 @@ object TextFinder {
 
     /** [gray] is one byte of luminance (0 black to 255 white) per pixel, row by row. */
     fun find(gray: ByteArray, width: Int, height: Int): List<Block> {
+        val dark = findDark(gray, width, height, light = false)
+        // The page in negative, so light letters on dark become dark letters on light.
+        val inverted = ByteArray(gray.size) { (255 - lum(gray[it])).toByte() }
+        val light = findDark(inverted, width, height, light = true).filter { b -> dark.none { it.box.overlaps(b.box) } }
+        return dark + light
+    }
+
+    private fun Box.overlaps(o: Box) = left < o.right && o.left < right && top < o.bottom && o.top < bottom
+
+    private fun findDark(gray: ByteArray, width: Int, height: Int, light: Boolean): List<Block> {
         // Dark pixels grown by a few pixels, so the strokes of one character (kanji, hangul, "i") form one shape.
         val mask = grow(BooleanArray(width * height) { lum(gray[it]) < DARK }, width, height, GROW)
         val labels = IntArray(width * height)
@@ -73,9 +84,9 @@ object TextFinder {
             val right = members.maxOf { it.right }
             val bottom = members.maxOf { it.bottom }
             // Letters on a bubble leave most of their block light; dark art doesn't.
-            var light = 0
-            for (y in top..bottom) for (x in left..right) if (lum(gray[y * width + x]) >= LIGHT) light++
-            if (light < (right - left + 1) * (bottom - top + 1) * 0.4f) return@mapNotNull null
+            var lightPixels = 0
+            for (y in top..bottom) for (x in left..right) if (lum(gray[y * width + x]) >= LIGHT) lightPixels++
+            if (lightPixels < (right - left + 1) * (bottom - top + 1) * 0.4f) return@mapNotNull null
 
             val pad = max(4, (glyphHeight * 0.5f).toInt())
             val cl = max(0, left - pad)
@@ -94,7 +105,7 @@ object TextFinder {
                     if (near(labels, width, height, cl + x, ct + y, keep)) crop[y * cw + x] = gray[src]
                 }
             }
-            Block(Box(left.toFloat(), top.toFloat(), right + 1f, bottom + 1f), glyphHeight, crop, cw, ch)
+            Block(Box(left.toFloat(), top.toFloat(), right + 1f, bottom + 1f), glyphHeight, crop, cw, ch, light)
         }
     }
 

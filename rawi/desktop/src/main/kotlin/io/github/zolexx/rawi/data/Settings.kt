@@ -57,6 +57,9 @@ val AUTO_SCROLL_SPEEDS = listOf(20f, 40f, 60f, 80f, 100f, 120f, 160f, 240f, 320f
 /** Cover sizes the cover size slider offers, in dp. */
 val COVER_SIZES = 70f..260f
 
+/** Page size in the reader, per series: 1 is the normal size. */
+val PAGE_SIZES = 0.4f..3f
+
 const val ANILIST_CLIENT_ID = ""
 const val MAL_CLIENT_ID = ""
 
@@ -103,6 +106,11 @@ class Settings(context: Context) {
     val chapterUnreadOnly = bool("chapter_unread_only", false)
     /** Smallest cover width in the cover grids, in dp; the grids fit as many as they can. */
     val coverSize = float("cover_size", 110f)
+
+    private val pageSizes = HashMap<Long, Pref<Float>>()
+
+    /** How big pages show for one series, on this device; one shared pref per series so every screen agrees. */
+    fun pageSize(seriesId: Long): Pref<Float> = synchronized(pageSizes) { pageSizes.getOrPut(seriesId) { float("page_size_$seriesId", 1f) } }
     /** Queue new chapters of saved series for download when a library check finds them. */
     val autoDownload = bool("auto_download", false)
 

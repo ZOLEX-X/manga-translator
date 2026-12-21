@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -111,6 +112,8 @@ import eu.kanade.tachiyomi.source.model.Page
 import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.data.Tracking
 import io.github.zolexx.rawi.data.ReadingMode
+import io.github.zolexx.rawi.data.PAGE_SIZES
+import io.github.zolexx.rawi.data.Pref
 import io.github.zolexx.rawi.reader.ChapterLoader
 import io.github.zolexx.rawi.reader.ImageSlices
 import io.github.zolexx.rawi.translate.AiProvider
@@ -244,7 +247,11 @@ fun ReaderScreen(screen: Screen.Reader) {
     fun goNext() { if (hasNext) chapterIndex-- }
     fun goPrev() { if (hasPrev) chapterIndex++ }
 
-    var scale by remember { mutableFloatStateOf(1f) }
+    // Page size, kept per series: below 1 the pages narrow, above 1 they zoom in.
+    val sizePref = remember(screen.ref.seriesId) { Rawi.settings.pageSize(screen.ref.seriesId) }
+    val savedSize by sizePref.state.collectAsState()
+    var scale by remember { mutableFloatStateOf(savedSize) }
+    LaunchedEffect(savedSize) { scale = savedSize }
     var offset by remember { mutableStateOf(Offset.Zero) }
     // Key events reach the reader only while it has focus; sheets and dialogs take it away.
     LaunchedEffect(sheet, fixing) { if (!sheet && fixing == null) runCatching { focus.requestFocus() } }
@@ -275,12 +282,13 @@ fun ReaderScreen(screen: Screen.Reader) {
                         if (translator != null) fixing = pageBounds.entries.firstOrNull { it.value.contains(point) }?.key ?: current
                     },
                     onDoubleTap = {
-                        if (scale > 1f) {
+                        if (scale != 1f) {
                             scale = 1f
                             offset = Offset.Zero
                         } else {
                             scale = 2f
                         }
+                        sizePref.set(scale)
                     },
                 )
             }
@@ -293,7 +301,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
                         if (fingers >= 2) {
-                            scale = (scale * event.calculateZoom()).coerceIn(1f, 4f)
+                            scale = (scale * event.calculateZoom()).coerceIn(PAGE_SIZES)
                             event.changes.forEach { it.consume() }
                         }
                         if (scale > 1f) {
@@ -303,14 +311,15 @@ fun ReaderScreen(screen: Screen.Reader) {
                             offset = Offset.Zero
                         }
                     } while (event.changes.any { it.pressed })
+                    if (scale != savedSize) sizePref.set(scale)
                 }
             },
     ) {
         val list = pages
         Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+            Modifier.fillMaxHeight().fillMaxWidth(scale.coerceAtMost(1f)).align(Alignment.Center).graphicsLayer {
+                scaleX = scale.coerceAtLeast(1f)
+                scaleY = scale.coerceAtLeast(1f)
                 translationX = offset.x
             },
         ) {
@@ -374,7 +383,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             )
         }
     }
-    if (sheet) ReaderSettingsSheet { sheet = false }
+    if (sheet) ReaderSettingsSheet(sizePref) { sheet = false }
     val fixPage = fixing
     if (fixPage != null && translator != null) {
         FixTranslationSheet(fixPage, translator, screen.ref.seriesId, target.code) { fixing = null }
@@ -671,7 +680,7 @@ private fun BottomMenu(
 /** Translation and reading choices, changeable without leaving the chapter. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderSettingsSheet(onDismiss: () -> Unit) {
+private fun ReaderSettingsSheet(pageSize: Pref<Float>, onDismiss: () -> Unit) {
     val s = Rawi.settings
     val on by s.translateOn.state.collectAsState()
     val engine by s.translateEngine.state.collectAsState()
@@ -693,6 +702,8 @@ private fun ReaderSettingsSheet(onDismiss: () -> Unit) {
             )
             Text("Reading", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
             ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label }
+            val size by pageSize.state.collectAsState()
+            SliderRow("Page size for this series: ${(size * 100).roundToInt()}% (or pinch the page)", size, PAGE_SIZES) { pageSize.set(it) }
             SwitchRow("Keep screen on", null, keepOn) { s.keepScreenOn.set(it) }
             val volume by s.volumeKeys.state.collectAsState()
             SwitchRow("Turn pages with volume buttons", null, volume) { s.volumeKeys.set(it) }

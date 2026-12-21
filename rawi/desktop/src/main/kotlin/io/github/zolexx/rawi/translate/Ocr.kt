@@ -116,7 +116,10 @@ object Ocr {
                 // Spaces Tesseract puts between Japanese or Chinese characters are dropped.
                 val clean = BubbleGrouper.joinText(text.split(whitespace))
                 // A lone letter, or a run of dashes ("ーーー"), is usually art read as text.
-                if (clean.count { it.isLetter() && it !in STROKES } < 2) null else OcrLine(clean, block.box, confidence)
+                if (clean.count { it.isLetter() && it !in STROKES } < 2) return@mapNotNull null
+                // Light strokes on dark art (hair, sparkles) read as junk far more often, so light text must read cleanly.
+                val letterShare = clean.count(Char::isLetter).toFloat() / clean.count { !it.isWhitespace() }
+                if (block.light && (confidence < LIGHT_MIN_CONFIDENCE || letterShare < 0.7f)) null else OcrLine(clean, block.box, confidence)
             } finally {
                 lib.TessBaseAPIClear(handle)
             }
@@ -148,6 +151,7 @@ object Ocr {
     private val whitespace = Regex("\\s+")
     private const val STROKES = "ー〜～一丨ノ"
     private const val TARGET_GLYPH = 36f
+    private const val LIGHT_MIN_CONFIDENCE = 0.65f
     private const val PSM_BLOCK = 6
     private const val PSM_VERTICAL = 5
 
