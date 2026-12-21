@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.zolexx.rawi.data.READ_ALOUD_SPEEDS
+import io.github.zolexx.rawi.data.Sharpen
 import io.github.zolexx.rawi.translate.TranslateIcon
 import io.github.zolexx.rawi.ui.BookIcon
 import io.github.zolexx.rawi.ui.DownloadIcon
@@ -105,7 +106,7 @@ import io.github.zolexx.rawi.ui.theme.scheme
 /** The pages of Settings, listed on its first page. */
 private enum class Section(val title: String, val summary: String) {
     LOOK("Appearance", "Theme, colors, text size"),
-    READER("Reader", "Reading mode, page turning, screen, comparing"),
+    READER("Reader", "Reading mode, page turning, sharpening, comparing, screen"),
     TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
     READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
     DOWNLOADS("Downloads and updates", "Saved chapters, checks for new chapters"),
@@ -223,6 +224,14 @@ private fun LazyListScope.readerRows() {
     item { Header("Pages") }
     item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
     item { Note("Page size is kept for each series: pinch the page, or use the slider in the reader's settings.") }
+    item {
+        ChoiceRow(
+            "Sharpen low-quality pages",
+            s.sharpen,
+            Sharpen.entries,
+            note = { if (it == Sharpen.OFF) "" else "Only pages smaller than the screen. Android 13 or newer." },
+        ) { it.label }
+    }
     item {
         val volume by s.volumeKeys.state.collectAsState()
         SwitchRow("Turn pages with volume buttons", "Volume down for next, up for previous", volume) { s.volumeKeys.set(it) }

@@ -43,6 +43,7 @@ import androidx.compose.material3.RadioButton
 import io.github.zolexx.rawi.translate.SpeechException
 import io.github.zolexx.rawi.translate.readAloud
 import io.github.zolexx.rawi.ui.CompareIcon
+import io.github.zolexx.rawi.ui.sharpen
 import io.github.zolexx.rawi.ui.Toasts
 import io.github.zolexx.rawi.ui.VolumeIcon
 import io.github.zolexx.rawi.translate.ChapterTranslator
@@ -639,8 +640,13 @@ private fun WebtoonImage(state: PageState) {
     val slices = state.slices
     when {
         slices != null -> Column {
+            val sharpen by Rawi.settings.sharpen.state.collectAsState()
             slices.forEach { slice ->
-                Image(slice, null, Modifier.fillMaxWidth().aspectRatio(slice.width.toFloat() / slice.height), contentScale = ContentScale.FillWidth)
+                Image(
+                    slice, null,
+                    Modifier.fillMaxWidth().aspectRatio(slice.width.toFloat() / slice.height).sharpen(slice.width, slice.height, sharpen.amount),
+                    contentScale = ContentScale.FillWidth,
+                )
             }
         }
         else -> PagePlaceholder(state, Modifier.fillMaxWidth().height(900.dp))
@@ -713,7 +719,11 @@ private fun PagedReader(
                         translationY = pan.y
                     },
             ) {
-                states.forEach { Image(it.full!!, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit) }
+                val sharpen by Rawi.settings.sharpen.state.collectAsState()
+                states.forEach {
+                    val image = it.full!!
+                    Image(image, null, Modifier.weight(1f).fillMaxHeight().sharpen(image.width, image.height, sharpen.amount), contentScale = ContentScale.Fit)
+                }
             }
         } else {
             PagePlaceholder(waiting, Modifier.fillMaxSize())

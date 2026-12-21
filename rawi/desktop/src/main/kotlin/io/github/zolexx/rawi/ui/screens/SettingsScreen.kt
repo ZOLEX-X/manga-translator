@@ -8,6 +8,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.zolexx.rawi.data.READ_ALOUD_SPEEDS
+import io.github.zolexx.rawi.data.Sharpen
 import io.github.zolexx.rawi.translate.TranslateIcon
 import io.github.zolexx.rawi.ui.BookIcon
 import io.github.zolexx.rawi.ui.DownloadIcon
@@ -98,7 +99,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.10"
+const val DESKTOP_VERSION = "0.11"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -112,7 +113,7 @@ private val TranslateEngine.desktopNote: String
 /** The pages of Settings, listed on its first page. */
 private enum class Section(val title: String, val summary: String) {
     LOOK("Appearance", "Interface size, theme, colors, text size"),
-    READER("Reader", "Reading mode, page width, auto-scroll, keys, comparing"),
+    READER("Reader", "Reading mode, page width, sharpening, auto-scroll, comparing, keys"),
     TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
     READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
     DOWNLOADS("Downloads", "Saved chapters, new chapters"),
@@ -240,6 +241,11 @@ private fun LazyListScope.readerRows() {
     item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
     item { ChoiceRow("Webtoon page width", s.pageWidth, PageWidth.entries) { it.label } }
     item { Hint("Page size is kept for each series: Ctrl + mouse wheel in the reader, or its - and + buttons.") }
+    item {
+        ChoiceRow("Sharpen low-quality pages", s.sharpen, Sharpen.entries, note = { if (it == Sharpen.OFF) "" else "Only pages smaller than they are shown" }) {
+            it.label
+        }
+    }
     item { Header("Auto-scroll") }
     item { ChoiceRow("Auto-scroll speed", s.autoScrollSpeed, AUTO_SCROLL_SPEEDS) { speedLabel(it) } }
     item { PauseKeyRow(s.autoScrollPauseKey) }

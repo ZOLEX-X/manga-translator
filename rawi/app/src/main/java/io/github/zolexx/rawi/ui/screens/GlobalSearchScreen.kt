@@ -1,6 +1,17 @@
 package io.github.zolexx.rawi.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.clip
+import io.github.zolexx.rawi.data.groupByTitle
+import io.github.zolexx.rawi.data.normalizeTitle
+import io.github.zolexx.rawi.data.titleMatch
+import io.github.zolexx.rawi.ui.Cover
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +95,7 @@ fun GlobalSearchScreen(initial: String) {
     val results = rememberScreen("results") { mutableStateListOf<SourceResult>() }
     val listState = rememberScreen("list") { LazyListState() }
     val focus = remember { FocusRequester() }
+    val merged by Rawi.settings.searchMerged.state.collectAsState()
 
     LaunchedEffect(query) {
         if (query.isBlank()) {
@@ -146,7 +158,8 @@ fun GlobalSearchScreen(initial: String) {
                         )
                         if (results.isNotEmpty()) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(onlyFound, { onlyFound = !onlyFound }, label = { Text("Only sources with results") })
+                                FilterChip(merged, { Rawi.settings.searchMerged.set(!merged) }, label = { Text("Same series together") })
+                                if (!merged) FilterChip(onlyFound, { onlyFound = !onlyFound }, label = { Text("Only sources with results") })
                                 Text(
                                     "$done of ${results.size} searched",
                                     style = MaterialTheme.typography.labelMedium,
@@ -170,10 +183,63 @@ fun GlobalSearchScreen(initial: String) {
                         )
                     }
                 }
-                if (results.isNotEmpty() && done == results.size && shown.isEmpty()) {
+                if (results.isNotEmpty() && done == results.size && results.all { it.mangas.isNullOrEmpty() }) {
                     item { Text("No source found \"$query\".", Modifier.padding(16.dp)) }
                 }
-                items(shown, key = { it.source.id }) { result -> SourceRow(result, query) }
+                if (merged) {
+                    // Best matches first, then series more sources have; pinned sources' results come first within a group.
+                    val groups = groupByTitle(shown.flatMap { r -> r.mangas.orEmpty().map { r.source to it } }) { it.second.title }
+                        .sortedWith(compareBy({ titleMatch(it.first().second.title, query) }, { -it.size }))
+                    items(groups, key = { "series:" + normalizeTitle(it.first().second.title) }) { group -> SeriesRow(group) }
+                    val failed = results.count { it.error != null }
+                    if (failed > 0) {
+                        item {
+                            Text(
+                                "$failed source(s) couldn't search. Turn off \"Same series together\" to see why.",
+                                Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(shown, key = { it.source.id }) { result -> SourceRow(result, query) }
+                }
+            }
+        }
+    }
+}
+
+/** One series and every source that has it; tap a source to open the series there. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeriesRow(hits: List<Pair<Source, SManga>>) {
+    val nav = LocalNav.current
+    val (firstSource, first) = hits.first()
+    fun open(source: Source, manga: SManga) = nav.push(Screen.Manga(MangaRef(source.id, manga.url, manga.title, manga.thumbnail_url)))
+    Row(
+        Modifier.fillMaxWidth().clickable { open(firstSource, first) }.padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Cover(
+            hits.firstNotNullOfOrNull { it.second.thumbnail_url } ?: first.thumbnail_url,
+            firstSource,
+            Modifier.width(72.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(first.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (hits.size == 1) "On 1 source" else "On ${hits.size} sources",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                hits.distinctBy { it.first.id }.forEach { (source, manga) ->
+                    AssistChip(
+                        onClick = { open(source, manga) },
+                        label = { Text("${source.name} · ${languageName(source.lang)}", maxLines = 1) },
+                    )
+                }
             }
         }
     }

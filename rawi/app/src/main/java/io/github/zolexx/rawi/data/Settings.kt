@@ -32,6 +32,9 @@ enum class LockAfter(val label: String, val ms: Long) {
     FIVE_MIN("After 5 minutes away", 300_000),
 }
 
+/** Sharpening for pages smaller than the screen, which look soft when stretched to fit. */
+enum class Sharpen(val label: String, val amount: Float) { OFF("Off", 0f), LIGHT("Light", 0.6f), STRONG("Strong", 1.2f) }
+
 enum class ReadingMode(val label: String) {
     WEBTOON("Vertical scroll (webtoon)"),
     PAGED_LTR("Pages, left to right"),
@@ -110,6 +113,9 @@ class Settings(context: Context) {
     val readAloudSpeed = float("read_aloud_speed", 1f)
     /** Read aloud goes on to the next page when a page is done. */
     val readAloudNext = bool("read_aloud_next", true)
+    /** Search across sources shows each series once, with every source that has it. */
+    val searchMerged = bool("search_merged", true)
+    val sharpen = enum("sharpen", Sharpen.OFF)
     val aiProvider = enum("ai_provider", AiProvider.GEMINI)
     val aiModel = string("ai_model", "")
     val aiUrl = string("ai_url", "")

@@ -27,6 +27,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         withTimeoutOrNull(60_000) { Rawi.extensions.loading.first { !it } }
         val news = checkLibraryUpdates()
         if (news.isNotEmpty()) notify(news)
+        io.github.zolexx.rawi.ui.RawiWidget.refresh(applicationContext)
         return Result.success()
     }
 

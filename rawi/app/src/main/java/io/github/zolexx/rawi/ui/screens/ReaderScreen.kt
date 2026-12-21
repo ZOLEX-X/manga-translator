@@ -13,6 +13,7 @@ import androidx.compose.material3.RadioButton
 import io.github.zolexx.rawi.translate.SpeechException
 import io.github.zolexx.rawi.translate.readAloud
 import io.github.zolexx.rawi.ui.CompareIcon
+import io.github.zolexx.rawi.ui.sharpen
 import io.github.zolexx.rawi.ui.VolumeIcon
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateMapOf
@@ -614,10 +615,11 @@ private fun PageView(
             }
         }
         is PageState.Ready -> Column(placed) {
+            val sharpen by Rawi.settings.sharpen.state.collectAsState()
             s.slices.forEach { slice ->
                 Image(
                     slice, null,
-                    Modifier.fillMaxWidth().aspectRatio(slice.width.toFloat() / slice.height),
+                    Modifier.fillMaxWidth().aspectRatio(slice.width.toFloat() / slice.height).sharpen(slice.width, slice.height, sharpen.amount),
                     contentScale = ContentScale.FillWidth,
                 )
             }

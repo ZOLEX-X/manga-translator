@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Rawi</string>
+    <string name="widget_title">Continue reading</string>
+    <string name="widget_description">Series you are reading and new chapters in your library</string>
 </resources>

@@ -122,11 +122,19 @@ class MainActivity : FragmentActivity() {
             leftAt = SystemClock.elapsedRealtime()
             Rawi.library.showHidden.value = false
         }
+        val app = applicationContext
+        Rawi.scope.launch(Dispatchers.IO) { RawiWidget.refresh(app) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         finishSignIn(intent)
+        openFromWidget(intent)
+    }
+
+    /** A series tapped on the home-screen widget opens where it was left. */
+    private fun openFromWidget(intent: Intent?) {
+        RawiWidget.seriesFrom(intent)?.let { nav.push(Screen.Manga(it, resume = true)) }
     }
 
     /** AniList and MyAnimeList send the browser back to rawi://…-auth after sign-in. */
@@ -143,7 +151,10 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) finishSignIn(intent)
+        if (savedInstanceState == null) {
+            finishSignIn(intent)
+            openFromWidget(intent)
+        }
         locked = Rawi.settings.appLock.get()
         // Download progress and new chapter alerts need this on Android 13 and newer.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
