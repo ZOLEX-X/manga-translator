@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
-version = "0.9"
+version = "0.10"
 
 kotlin {
     compilerOptions {
@@ -55,6 +55,7 @@ val sharedAppFiles = setOf(
     "io/github/zolexx/rawi/translate/BubbleGrouper.kt",
     "io/github/zolexx/rawi/translate/ChapterTranslator.kt",
     "io/github/zolexx/rawi/translate/Corrections.kt",
+    "io/github/zolexx/rawi/translate/ReadAloud.kt",
     "io/github/zolexx/rawi/translate/SeriesMemory.kt",
     "io/github/zolexx/rawi/translate/TextCleanup.kt",
     "io/github/zolexx/rawi/translate/TranslateEngines.kt",

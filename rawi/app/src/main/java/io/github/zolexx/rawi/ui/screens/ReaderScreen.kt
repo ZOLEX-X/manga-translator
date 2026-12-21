@@ -6,6 +6,14 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.OutlinedTextField
+import android.widget.Toast
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.RadioButton
+import io.github.zolexx.rawi.translate.SpeechException
+import io.github.zolexx.rawi.translate.readAloud
+import io.github.zolexx.rawi.ui.CompareIcon
+import io.github.zolexx.rawi.ui.VolumeIcon
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.withFrameNanos
@@ -159,6 +167,11 @@ fun ReaderScreen(screen: Screen.Reader) {
     var seek by remember(chapterIndex) { mutableStateOf<Int?>(null) }
     var fixing by remember { mutableStateOf<Int?>(null) }
     var autoScroll by remember { mutableStateOf(false) }
+    // Compare: the original pages for a moment, or each original next to its translation.
+    var showOriginal by remember { mutableStateOf(false) }
+    val sideBySide by Rawi.settings.compareSideBySide.state.collectAsState()
+    var reading by remember(chapterIndex) { mutableStateOf(false) }
+    var readingPage by remember { mutableIntStateOf(0) }
     val mode by Rawi.settings.readingMode.state.collectAsState()
     val dim by Rawi.settings.dim.state.collectAsState()
     val warm by Rawi.settings.warmFilter.state.collectAsState()
@@ -177,7 +190,8 @@ fun ReaderScreen(screen: Screen.Reader) {
     val sourceLang by Rawi.settings.translateSource.state.collectAsState()
     val provider by Rawi.settings.aiProvider.state.collectAsState()
     val font by Rawi.settings.bubbleFont.state.collectAsState()
-    val translator = remember(chapterIndex, translateOn, engine, target, sourceLang, provider, font) {
+    val sfx by Rawi.settings.translateSfx.state.collectAsState()
+    val translator = remember(chapterIndex, translateOn, engine, target, sourceLang, provider, font, sfx) {
         // A chapter saved translated is already done.
         if (!translateOn || savedTranslated) null else ChapterTranslator(
             context, scope, loader, TranslateConfig.current(screen.ref.seriesId, source.lang),
@@ -256,6 +270,27 @@ fun ReaderScreen(screen: Screen.Reader) {
     // Key events reach the reader only while it has focus; sheets and dialogs take it away.
     LaunchedEffect(sheet, fixing) { if (!sheet && fixing == null) runCatching { focus.requestFocus() } }
     LaunchedEffect(menu) { if (menu) autoScroll = false }
+    LaunchedEffect(reading, translator) {
+        if (!reading) return@LaunchedEffect
+        val count = pages?.size
+        when {
+            translator == null || count == null -> {
+                val why = if (savedTranslated) "Read aloud works on chapters translated while you read" else "Turn on Translate pages to read aloud"
+                Toast.makeText(context, why, Toast.LENGTH_LONG).show()
+            }
+            else -> try {
+                autoScroll = false
+                readAloud(translator, current, count) { page ->
+                    readingPage = page
+                    if (page != current) seek = page
+                }
+            } catch (e: SpeechException) {
+                Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
+            }
+        }
+        reading = false
+    }
+    val pageMode = if (translator == null) PageMode.SINGLE else if (showOriginal) PageMode.ORIGINAL else if (sideBySide) PageMode.BOTH else PageMode.SINGLE
 
     Box(
         Modifier
@@ -332,14 +367,14 @@ fun ReaderScreen(screen: Screen.Reader) {
                 )
                 list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 mode == ReadingMode.WEBTOON -> WebtoonReader(
-                    list.size, loader, translator, current, seek, turns, pageBounds, autoScroll,
+                    list.size, loader, translator, pageMode, current, seek, turns, pageBounds, autoScroll,
                     onPage = { current = it },
                     onFinished = { finished = true },
                     onScrollEnd = { autoScroll = false },
                     footer = { ChapterEnd(hasNext, hasPrev, ::goNext, ::goPrev) },
                 )
                 else -> PagedReader(
-                    list.size, loader, translator, current, seek, turns, pageBounds, rtl = mode == ReadingMode.PAGED_RTL,
+                    list.size, loader, translator, pageMode, current, seek, turns, pageBounds, rtl = mode == ReadingMode.PAGED_RTL,
                     onPage = { current = it },
                     onFinished = { finished = true },
                     footer = { ChapterEnd(hasNext, hasPrev, ::goNext, ::goPrev) },
@@ -352,6 +387,19 @@ fun ReaderScreen(screen: Screen.Reader) {
         translator?.let { t ->
             TranslationBar(t, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (menu) 64.dp else 8.dp))
         }
+        if (reading) {
+            Surface(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (menu) 72.dp else 16.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            ) {
+                Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(VolumeIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Reading page ${readingPage + 1} aloud", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    TextButton({ reading = false }) { Text("Stop") }
+                }
+            }
+        }
 
         AnimatedVisibility(menu, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             TopMenu(
@@ -361,6 +409,13 @@ fun ReaderScreen(screen: Screen.Reader) {
                 translateOn = translateOn,
                 onBack = { nav.pop() },
                 onSettings = { sheet = true },
+                compare = if (translator != null) pageMode else null,
+                onCompare = { picked ->
+                    showOriginal = picked == PageMode.ORIGINAL
+                    if (picked != PageMode.ORIGINAL) Rawi.settings.compareSideBySide.set(picked == PageMode.BOTH)
+                },
+                reading = reading,
+                onReadAloud = { reading = !reading },
             )
         }
         AnimatedVisibility(menu && list != null, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
@@ -406,6 +461,7 @@ private fun WebtoonReader(
     count: Int,
     loader: ChapterLoader,
     translator: ChapterTranslator?,
+    view: PageMode,
     start: Int,
     seek: Int?,
     turns: SharedFlow<Int>,
@@ -445,7 +501,7 @@ private fun WebtoonReader(
         snapshotFlow { state.layoutInfo.visibleItemsInfo.any { it.index == count } }.collect { if (it) onFinished() }
     }
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
-        items(count, key = { it }) { index -> PageView(index, loader, translator, pageBounds, Modifier.fillMaxWidth()) }
+        items(count, key = { it }) { index -> ComparePages(index, loader, translator, pageBounds, view) }
         item { footer() }
     }
 }
@@ -455,6 +511,7 @@ private fun PagedReader(
     count: Int,
     loader: ChapterLoader,
     translator: ChapterTranslator?,
+    view: PageMode,
     start: Int,
     seek: Int?,
     turns: SharedFlow<Int>,
@@ -483,9 +540,24 @@ private fun PagedReader(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.Center,
             ) {
-                PageView(index, loader, translator, pageBounds, Modifier.fillMaxWidth())
+                ComparePages(index, loader, translator, pageBounds, view)
             }
         }
+    }
+}
+
+/** How a page shows: as read (translated when ready), the original only, or both side by side. */
+private enum class PageMode { SINGLE, ORIGINAL, BOTH }
+
+@Composable
+private fun ComparePages(index: Int, loader: ChapterLoader, translator: ChapterTranslator?, pageBounds: MutableMap<Int, Rect>, view: PageMode) {
+    if (view == PageMode.BOTH) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            PageView(index, loader, translator, pageBounds, Modifier.weight(1f), original = true, columns = 2)
+            PageView(index, loader, translator, pageBounds, Modifier.weight(1f), original = false, columns = 2)
+        }
+    } else {
+        PageView(index, loader, translator, pageBounds, Modifier.fillMaxWidth(), original = view == PageMode.ORIGINAL)
     }
 }
 
@@ -502,15 +574,17 @@ private fun PageView(
     translator: ChapterTranslator?,
     pageBounds: MutableMap<Int, Rect>,
     modifier: Modifier,
+    original: Boolean = false,
+    columns: Int = 1,
 ) {
     DisposableEffect(index) { onDispose { pageBounds.remove(index) } }
     val placed = modifier.onGloballyPositioned { pageBounds[index] = it.boundsInRoot() }
     val ready by (translator?.ready ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<Int, String>()) })
         .collectAsState()
-    val key = ready[index]
+    val key = if (original) null else ready[index]
     var retry by remember { mutableIntStateOf(0) }
     var state by remember(index) { mutableStateOf<PageState>(PageState.Loading) }
-    val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / columns
 
     // The old image stays on screen until the new one is decoded, so swapping in a translation doesn't flash.
     LaunchedEffect(index, key, retry) {
@@ -627,7 +701,17 @@ private fun TranslationBar(translator: ChapterTranslator, modifier: Modifier) {
 }
 
 @Composable
-private fun TopMenu(title: String, subtitle: String, translateOn: Boolean, onBack: () -> Unit, onSettings: () -> Unit) {
+private fun TopMenu(
+    title: String,
+    subtitle: String,
+    translateOn: Boolean,
+    onBack: () -> Unit,
+    onSettings: () -> Unit,
+    compare: PageMode?,
+    onCompare: (PageMode) -> Unit,
+    reading: Boolean,
+    onReadAloud: () -> Unit,
+) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
@@ -640,6 +724,33 @@ private fun TopMenu(title: String, subtitle: String, translateOn: Boolean, onBac
             }
             FilledIconToggleButton(checked = translateOn, onCheckedChange = { Rawi.settings.translateOn.set(it) }) {
                 Icon(TranslateIcon, if (translateOn) "Stop translating" else "Translate")
+            }
+            if (translateOn) {
+                FilledIconToggleButton(checked = reading, onCheckedChange = { onReadAloud() }) {
+                    Icon(VolumeIcon, if (reading) "Stop reading aloud" else "Read aloud")
+                }
+            }
+            compare?.let { now ->
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    IconButton({ open = true }) { Icon(CompareIcon, "Compare with the original") }
+                    DropdownMenu(open, { open = false }) {
+                        listOf(
+                            PageMode.SINGLE to "Translation",
+                            PageMode.ORIGINAL to "Original",
+                            PageMode.BOTH to "Side by side",
+                        ).forEach { (mode, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                leadingIcon = { RadioButton(now == mode, null) },
+                                onClick = {
+                                    onCompare(mode)
+                                    open = false
+                                },
+                            )
+                        }
+                    }
+                }
             }
             IconButton(onSettings) { Icon(Icons.Default.Settings, "Reader settings") }
         }
@@ -694,6 +805,10 @@ private fun ReaderSettingsSheet(pageSize: Pref<Float>, onDismiss: () -> Unit) {
             ChoiceRow("Translator", s.translateEngine, TranslateEngine.entries, { it.note }) { it.label }
             if (engine == TranslateEngine.AI) ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label }
             ChoiceRow("Bubble font", s.bubbleFont, BubbleFont.entries) { it.label }
+            val sfx by s.translateSfx.state.collectAsState()
+            SwitchRow("Translate sound effects", null, sfx) { s.translateSfx.set(it) }
+            val side by s.compareSideBySide.state.collectAsState()
+            SwitchRow("Original next to the translation", null, side) { s.compareSideBySide.set(it) }
             Text(
                 "Long-press a translated page to fix its lines. Rawi remembers your fixes for this series.",
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -718,7 +833,7 @@ private fun ReaderSettingsSheet(pageSize: Pref<Float>, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+internal fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Slider(value, onChange, valueRange = range)

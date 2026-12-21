@@ -59,6 +59,9 @@ val COVER_SIZES = 70f..260f
 /** Page size in the reader, per series: 1 is the normal size. */
 val PAGE_SIZES = 0.4f..3f
 
+/** Read-aloud voice speeds offered in settings: 1 is normal. */
+val READ_ALOUD_SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
 const val ANILIST_CLIENT_ID = ""
 const val MAL_CLIENT_ID = ""
 
@@ -100,6 +103,13 @@ class Settings(context: Context) {
     val translateTarget = enum("translate_target", TranslateTarget.ARABIC)
     val translateEngine = enum("translate_engine", TranslateEngine.GOOGLE)
     val bubbleFont = enum("bubble_font", BubbleFont.AUTO)
+    /** Sound effects drawn over the art (BAM, ドン) are left as they are unless this is on. */
+    val translateSfx = bool("translate_sfx", false)
+    /** The reader shows each original page next to its translation. */
+    val compareSideBySide = bool("compare_side_by_side", false)
+    val readAloudSpeed = float("read_aloud_speed", 1f)
+    /** Read aloud goes on to the next page when a page is done. */
+    val readAloudNext = bool("read_aloud_next", true)
     val aiProvider = enum("ai_provider", AiProvider.GEMINI)
     val aiModel = string("ai_model", "")
     val aiUrl = string("ai_url", "")

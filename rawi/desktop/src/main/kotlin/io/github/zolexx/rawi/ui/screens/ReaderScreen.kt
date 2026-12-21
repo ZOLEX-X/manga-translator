@@ -39,6 +39,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.material3.RadioButton
+import io.github.zolexx.rawi.translate.SpeechException
+import io.github.zolexx.rawi.translate.readAloud
+import io.github.zolexx.rawi.ui.CompareIcon
+import io.github.zolexx.rawi.ui.Toasts
+import io.github.zolexx.rawi.ui.VolumeIcon
 import io.github.zolexx.rawi.translate.ChapterTranslator
 import io.github.zolexx.rawi.translate.Corrections
 import io.github.zolexx.rawi.translate.PageLine
@@ -191,8 +197,9 @@ fun ReaderScreen(screen: Screen.Reader) {
     val sourceLang by Rawi.settings.translateSource.state.collectAsState()
     val provider by Rawi.settings.aiProvider.state.collectAsState()
     val font by Rawi.settings.bubbleFont.state.collectAsState()
+    val sfx by Rawi.settings.translateSfx.state.collectAsState()
     val savedTranslated = remember(chapterIndex) { Rawi.downloads.info(screen.ref, chapter.url)?.translatedTo != null }
-    val translator = remember(loader, translateOn, engine, target, sourceLang, provider, font) {
+    val translator = remember(loader, translateOn, engine, target, sourceLang, provider, font, sfx) {
         // A chapter saved translated is already done.
         if (!translateOn || savedTranslated) null else ChapterTranslator(
             Rawi.app, scope, loader, TranslateConfig.current(screen.ref.seriesId, source.lang),
@@ -204,6 +211,35 @@ fun ReaderScreen(screen: Screen.Reader) {
         onDispose { translator?.stop() }
     }
     LaunchedEffect(translator, current) { translator?.focus = current }
+    // Compare: the original pages for a moment (O), or each original next to its translation (S).
+    var showOriginal by remember { mutableStateOf(false) }
+    val sideBySide by Rawi.settings.compareSideBySide.state.collectAsState()
+    val pageMode = if (translator == null) PageMode.SINGLE else if (showOriginal) PageMode.ORIGINAL else if (sideBySide) PageMode.BOTH else PageMode.SINGLE
+    // Read aloud (R): the reader follows the page being read.
+    var reading by remember(chapterIndex) { mutableStateOf(false) }
+    var readingPage by remember { mutableIntStateOf(0) }
+    val jumps = remember { MutableSharedFlow<Int>(extraBufferCapacity = 1) }
+    LaunchedEffect(reading, translator) {
+        if (!reading) return@LaunchedEffect
+        val pages = count
+        when {
+            translator == null || pages == null ->
+                Toasts.show(if (savedTranslated) "Read aloud works on chapters translated while you read" else "Turn on translation (T) to read aloud")
+            else -> try {
+                autoScroll = false
+                readAloud(translator, current, pages) { page ->
+                    readingPage = page
+                    if (page != current) {
+                        current = page
+                        jumps.tryEmit(page)
+                    }
+                }
+            } catch (e: SpeechException) {
+                Toasts.show(e.message ?: "Read aloud stopped")
+            }
+        }
+        reading = false
+    }
     val toggleFullScreen = LocalToggleFullScreen.current
     // Chapters are listed newest first: the next chapter is the one before in the list.
     val hasNext = chapterIndex > 0
@@ -307,6 +343,12 @@ fun ReaderScreen(screen: Screen.Reader) {
                     e.key == Key.F11 || e.key == Key.F -> toggleFullScreen()
                     e.key == Key.M -> menu = !menu
                     e.key == Key.T -> Rawi.settings.translateOn.set(!translateOn)
+                    e.key == Key.O && translator != null -> showOriginal = !showOriginal
+                    e.key == Key.S && translator != null -> {
+                        showOriginal = false
+                        Rawi.settings.compareSideBySide.set(!sideBySide)
+                    }
+                    e.key == Key.R -> reading = !reading
                     e.key == Key.A -> autoScroll = !autoScroll
                     e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd -> changeSpeed(1)
                     e.key == Key.Minus || e.key == Key.NumPadSubtract -> changeSpeed(-1)
@@ -326,7 +368,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             pages == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             pages == 0 -> Message("This chapter has no pages", action = "Back" to { nav.pop() })
             mode == ReadingMode.WEBTOON -> WebtoonReader(
-                loader, translator, pages, current, turns,
+                loader, translator, pageMode, pages, current, turns, jumps,
                 zoom = pageSize,
                 hasNext = hasNext,
                 autoScroll = autoScroll && !paused,
@@ -338,7 +380,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                 onTap = { menu = !menu },
             )
             else -> PagedReader(
-                loader, translator, pages, current, turns,
+                loader, translator, pageMode, pages, current, turns,
                 zoom = pageSize,
                 rtl = mode == ReadingMode.PAGED_RTL,
                 onPage = { current = it },
@@ -363,7 +405,16 @@ fun ReaderScreen(screen: Screen.Reader) {
                     FilledIconToggleButton(checked = translateOn, onCheckedChange = { Rawi.settings.translateOn.set(it) }) {
                         Icon(TranslateIcon, if (translateOn) "Stop translating (T)" else "Translate (T)")
                     }
-                    if (translator != null) TextButton({ fixing = current }) { Text("Fix text") }
+                    if (translator != null) {
+                        TextButton({ fixing = current }) { Text("Fix text") }
+                        FilledIconToggleButton(checked = reading, onCheckedChange = { reading = it }) {
+                            Icon(VolumeIcon, if (reading) "Stop reading aloud (R)" else "Read aloud (R)")
+                        }
+                        CompareMenu(pageMode) { picked ->
+                            showOriginal = picked == PageMode.ORIGINAL
+                            if (picked != PageMode.ORIGINAL) Rawi.settings.compareSideBySide.set(picked == PageMode.BOTH)
+                        }
+                    }
                     IconButton({ autoScroll = !autoScroll }) {
                         Icon(Icons.Default.PlayArrow, if (autoScroll) "Stop auto-scroll (A)" else "Auto-scroll (A)")
                     }
@@ -397,6 +448,19 @@ fun ReaderScreen(screen: Screen.Reader) {
                     Text(speedLabel(speed), style = MaterialTheme.typography.labelLarge)
                     TextButton({ changeSpeed(1) }, enabled = speed < AUTO_SCROLL_SPEEDS.last()) { Text("+", style = MaterialTheme.typography.titleLarge) }
                     TextButton({ autoScroll = false }) { Text("Stop") }
+                }
+            }
+        }
+        if (reading) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = if (menu) 88.dp else 16.dp),
+            ) {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(VolumeIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Reading page ${readingPage + 1} aloud", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    TextButton({ reading = false }) { Text("Stop (R)") }
                 }
             }
         }
@@ -434,6 +498,33 @@ fun ReaderScreen(screen: Screen.Reader) {
     }
 }
 
+/** How a page shows: as read (translated when ready), the original only, or both side by side. */
+private enum class PageMode { SINGLE, ORIGINAL, BOTH }
+
+@Composable
+private fun CompareMenu(now: PageMode, onPick: (PageMode) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) { Icon(CompareIcon, "Compare with the original (O, S)") }
+        DropdownMenu(open, { open = false }) {
+            listOf(
+                PageMode.SINGLE to "Translation",
+                PageMode.ORIGINAL to "Original (O)",
+                PageMode.BOTH to "Side by side (S)",
+            ).forEach { (mode, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { RadioButton(now == mode, null) },
+                    onClick = {
+                        onPick(mode)
+                        open = false
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ModeMenu() {
     var open by remember { mutableStateOf(false) }
@@ -454,9 +545,11 @@ private fun ModeMenu() {
 private fun WebtoonReader(
     loader: ChapterLoader,
     translator: ChapterTranslator?,
+    view: PageMode,
     count: Int,
     start: Int,
     turns: MutableSharedFlow<Int>,
+    jumps: MutableSharedFlow<Int>,
     zoom: Float,
     hasNext: Boolean,
     autoScroll: Boolean,
@@ -496,11 +589,14 @@ private fun WebtoonReader(
     LaunchedEffect(list) {
         turns.collect { step -> list.animateScrollBy(step * list.layoutInfo.viewportSize.height * 0.85f) }
     }
+    LaunchedEffect(list) { jumps.collect { list.animateScrollToItem(it) } }
     // The slider jumps here; scrolling itself also reports the page, so only jump when far off.
     LaunchedEffect(start) { if (kotlin.math.abs(start - list.firstVisibleItemIndex) > 1) list.scrollToItem(start) }
     val sideways = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } }, contentAlignment = Alignment.TopCenter) {
-        val pageWidth = maxWidth * width.fraction * zoom
+        // Side by side, each page is as wide as a page alone, as long as both fit the window at 100%.
+        val single = maxWidth * width.fraction * zoom
+        val pageWidth = if (view == PageMode.BOTH) minOf(single * 2, maxWidth * zoom) else single
         // Pages wider than the window scroll sideways (Shift + wheel), starting from the middle.
         val wide = pageWidth > maxWidth
         LaunchedEffect(wide, pageWidth) { if (wide) sideways.scrollTo(sideways.maxValue / 2) }
@@ -509,7 +605,7 @@ private fun WebtoonReader(
             state = list,
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            items(count) { index -> WebtoonPage(loader, translator, index) }
+            items(count) { index -> WebtoonPage(loader, translator, index, view) }
             item {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("End of chapter", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -527,8 +623,19 @@ private fun WebtoonReader(
 }
 
 @Composable
-private fun WebtoonPage(loader: ChapterLoader, translator: ChapterTranslator?, index: Int) {
-    val state = rememberPage(loader, translator, index)
+private fun WebtoonPage(loader: ChapterLoader, translator: ChapterTranslator?, index: Int, view: PageMode) {
+    if (view == PageMode.BOTH) {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.weight(1f)) { WebtoonImage(rememberPage(loader, translator, index, original = true)) }
+            Box(Modifier.weight(1f)) { WebtoonImage(rememberPage(loader, translator, index, original = false)) }
+        }
+    } else {
+        WebtoonImage(rememberPage(loader, translator, index, original = view == PageMode.ORIGINAL))
+    }
+}
+
+@Composable
+private fun WebtoonImage(state: PageState) {
     val slices = state.slices
     when {
         slices != null -> Column {
@@ -544,6 +651,7 @@ private fun WebtoonPage(loader: ChapterLoader, translator: ChapterTranslator?, i
 private fun PagedReader(
     loader: ChapterLoader,
     translator: ChapterTranslator?,
+    view: PageMode,
     count: Int,
     current: Int,
     turns: MutableSharedFlow<Int>,
@@ -579,15 +687,18 @@ private fun PagedReader(
         },
         contentAlignment = Alignment.Center,
     ) {
-        val state = rememberPage(loader, translator, page)
-        val full = state.full
+        val states = if (view == PageMode.BOTH) {
+            listOf(rememberPage(loader, translator, page, original = true), rememberPage(loader, translator, page, original = false))
+        } else {
+            listOf(rememberPage(loader, translator, page, original = view == PageMode.ORIGINAL))
+        }
         // A zoomed page is dragged to see its edges; the pan resets on each page and size.
         var pan by remember(page, zoom) { mutableStateOf(Offset.Zero) }
         val maxX = constraints.maxWidth * (zoom - 1).coerceAtLeast(0f) / 2
         val maxY = constraints.maxHeight * (zoom - 1).coerceAtLeast(0f) / 2
-        if (full != null) {
-            Image(
-                full, null,
+        val waiting = states.firstOrNull { it.full == null }
+        if (waiting == null) {
+            Row(
                 Modifier.fillMaxSize()
                     .pointerInput(page, zoom) {
                         detectDragGestures { change, drag ->
@@ -601,10 +712,11 @@ private fun PagedReader(
                         translationX = pan.x
                         translationY = pan.y
                     },
-                contentScale = ContentScale.Fit,
-            )
+            ) {
+                states.forEach { Image(it.full!!, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit) }
+            }
         } else {
-            PagePlaceholder(state, Modifier.fillMaxSize())
+            PagePlaceholder(waiting, Modifier.fillMaxSize())
         }
     }
 }
@@ -617,10 +729,10 @@ private class PageState {
 }
 
 @Composable
-private fun rememberPage(loader: ChapterLoader, translator: ChapterTranslator?, index: Int): PageState {
+private fun rememberPage(loader: ChapterLoader, translator: ChapterTranslator?, index: Int, original: Boolean = false): PageState {
     val state = remember(loader, index) { PageState() }
     val ready by (translator?.ready ?: remember { MutableStateFlow(emptyMap<Int, String>()) }).collectAsState()
-    val key = ready[index]
+    val key = if (original) null else ready[index]
     // The shown image stays until the new one is decoded, so swapping in a translation doesn't flash.
     LaunchedEffect(loader, index, state.retry, key, translator) {
         state.error = null

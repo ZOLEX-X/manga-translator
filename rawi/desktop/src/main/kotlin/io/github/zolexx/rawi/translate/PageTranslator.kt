@@ -40,6 +40,8 @@ data class TranslateConfig(
     val glossary: String,
     val seriesId: Long?,
     val font: BubbleFont = BubbleFont.AUTO,
+    /** Translate sound effects over the art too. */
+    val sfx: Boolean = false,
 ) {
     val cacheKey: String
         get() = listOf(
@@ -47,7 +49,7 @@ data class TranslateConfig(
             if (engine == TranslateEngine.AI) "$provider:$model:${glossary.hashCode()}" else "",
             // Google pages translate again when the series' names change; with none, older pages still count.
             if (engine == TranslateEngine.GOOGLE) seriesGlossary(this).takeIf { it.isNotEmpty() }?.hashCode()?.toString().orEmpty() else "",
-        ).joinToString("|")
+        ).plus(if (sfx) listOf("sfx") else emptyList()).joinToString("|") // Added only when on, so older cached pages still count.
 
     companion object {
         fun current(seriesId: Long?, sourceLang: String?): TranslateConfig {
@@ -64,6 +66,7 @@ data class TranslateConfig(
                 glossary = s.glossary.get(),
                 seriesId = seriesId,
                 font = s.bubbleFont.get(),
+                sfx = s.translateSfx.get(),
             )
         }
     }
@@ -113,7 +116,7 @@ object PageTranslator {
                 BubbleGrouper.group(recognize(img, config.source.script).filter(BubbleGrouper::usable))
                     // Text over artwork or screentone still gets translated, drawn in a caption box.
                     .onEach { it.flat = sampleBackground(img, it.box).second >= MIN_FLAT_SHARE }
-                    .filterNot { !it.flat && BubbleGrouper.looksLikeSoundEffect(it.text) }
+                    .filterNot { !config.sfx && !it.flat && BubbleGrouper.looksLikeSoundEffect(it.text) }
             }
             if (bubbles.isEmpty()) return PageResult(null)
             val crops = if (online.wantsImages) bubbles.map { cropForAi(img, it.box) } else null

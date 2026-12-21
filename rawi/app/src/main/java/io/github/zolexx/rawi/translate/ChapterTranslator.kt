@@ -90,6 +90,8 @@ class ChapterTranslator(
         start()
     }
 
+    fun hasFailed(index: Int): Boolean = index in failed
+
     /** Tries the pages that failed again, e.g. after the network came back. */
     fun retryFailed() {
         failed.clear()

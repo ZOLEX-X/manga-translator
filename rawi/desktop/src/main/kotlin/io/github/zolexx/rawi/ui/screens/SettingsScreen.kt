@@ -1,6 +1,19 @@
 package io.github.zolexx.rawi.ui.screens
 
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.zolexx.rawi.data.READ_ALOUD_SPEEDS
+import io.github.zolexx.rawi.translate.TranslateIcon
+import io.github.zolexx.rawi.ui.BookIcon
+import io.github.zolexx.rawi.ui.DownloadIcon
+import io.github.zolexx.rawi.ui.PaletteIcon
+import io.github.zolexx.rawi.ui.SyncIcon
+import io.github.zolexx.rawi.ui.VolumeIcon
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -85,7 +98,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.9"
+const val DESKTOP_VERSION = "0.10"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -96,151 +109,262 @@ private val TranslateEngine.desktopNote: String
         else -> "Fast. No key needed."
     }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** The pages of Settings, listed on its first page. */
+private enum class Section(val title: String, val summary: String) {
+    LOOK("Appearance", "Interface size, theme, colors, text size"),
+    READER("Reader", "Reading mode, page width, auto-scroll, keys, comparing"),
+    TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
+    READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
+    DOWNLOADS("Downloads", "Saved chapters, new chapters"),
+    SYNC("Sync", "This PC and your phone in step"),
+    ABOUT("About", "Version, data folder"),
+    ;
+
+    val icon: ImageVector
+        get() = when (this) {
+            LOOK -> PaletteIcon
+            READER -> BookIcon
+            TRANSLATION -> TranslateIcon
+            READ_ALOUD -> VolumeIcon
+            DOWNLOADS -> DownloadIcon
+            SYNC -> SyncIcon
+            ABOUT -> Icons.Default.Info
+        }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen() {
-    val s = Rawi.settings
-    val palette by s.palette.state.collectAsState()
-    val mode by s.themeMode.state.collectAsState()
-    val pureBlack by s.pureBlack.state.collectAsState()
-    val engine by s.translateEngine.state.collectAsState()
-    val provider by s.aiProvider.state.collectAsState()
-    val dark = isDark()
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+    var section by rememberSaveable { mutableStateOf<Section?>(null) }
+    val open = section
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(open?.title ?: "Settings") },
+                navigationIcon = {
+                    if (open != null) IconButton({ section = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
+            )
+        },
+    ) { padding ->
         val list = rememberLazyListState()
+        LaunchedEffect(open) { list.scrollToItem(0) }
         ScrollBox(list, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.widthIn(max = 900.dp), state = list, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp)) {
-                item { Header("Look") }
-                item {
-                    ChoiceRow("Interface size", s.uiScale, UI_SCALES, note = { if (it == 1f) "Windows' own size" else "" }) {
-                        "${(it * 100).roundToInt()}%"
+                when (open) {
+                    null -> items(Section.entries.size) { i ->
+                        val page = Section.entries[i]
+                        ListItem(
+                            headlineContent = { Text(page.title) },
+                            supportingContent = { Text(page.summary) },
+                            leadingContent = { Icon(page.icon, null, tint = MaterialTheme.colorScheme.primary) },
+                            modifier = Modifier.clickable { section = page },
+                        )
                     }
-                }
-                item { Hint("Ctrl + and Ctrl - change it anywhere in the app; Ctrl 0 goes back to 100%.") }
-                item {
-                    // Wraps onto more lines instead of scrolling sideways, which a mouse can't do.
-                    FlowRow(
-                        Modifier.padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Palette.entries.forEach { p -> ThemeSwatch(p, p == palette, dark) { s.palette.set(p) } }
+                    Section.LOOK -> lookRows()
+                    Section.READER -> readerRows()
+                    Section.TRANSLATION -> translationRows()
+                    Section.READ_ALOUD -> readAloudRows()
+                    Section.DOWNLOADS -> downloadRows()
+                    Section.SYNC -> item {
+                        var syncing by remember { mutableStateOf(false) }
+                        ListItem(
+                            headlineContent = { Text("Sync with another device") },
+                            supportingContent = { Text("Library and reading progress the same on this PC and your phone, over Wi-Fi. Easiest: show the code on the phone and type it here.") },
+                            modifier = Modifier.clickable { syncing = true },
+                        )
+                        if (syncing) SyncDialog(showCodeFirst = false) { syncing = false }
                     }
-                }
-                item {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
-                        ThemeMode.entries.forEachIndexed { i, m ->
-                            SegmentedButton(mode == m, { s.themeMode.set(m) }, SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) { Text(m.label) }
-                        }
-                    }
-                }
-                item { SwitchRow("Pure black dark theme", "For OLED screens", pureBlack) { s.pureBlack.set(it) } }
-                item { ChoiceRow("Text size", s.textSize, TextSize.entries) { it.label } }
-
-                item { Header("Reading") }
-                item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
-                item { ChoiceRow("Webtoon page width", s.pageWidth, PageWidth.entries) { it.label } }
-                item { ChoiceRow("Auto-scroll speed", s.autoScrollSpeed, AUTO_SCROLL_SPEEDS) { speedLabel(it) } }
-                item { PauseKeyRow(s.autoScrollPauseKey) }
-                item {
-                    val pauseKey by s.autoScrollPauseKey.state.collectAsState()
-                    Hint(
-                        "In the reader: arrow keys, Page Up/Down or Space turn pages, A starts or stops auto-scroll, " +
-                            "${keyName(pauseKey)} pauses it (tap to pause or go on, hold to pause while held), " +
-                            "+ and - change its speed, F11 or F goes full screen, Esc goes back.",
-                    )
-                }
-
-                item { Header("Translation") }
-                item {
-                    val on by s.translateOn.state.collectAsState()
-                    SwitchRow("Translate pages", "Translate each chapter as you read. Also in the reader's top bar, or press T.", on) {
-                        s.translateOn.set(it)
-                    }
-                }
-                item { ChoiceRow("Translate into", s.translateTarget, TranslateTarget.entries) { it.label } }
-                item { ChoiceRow("Comic language", s.translateSource, TranslateSource.entries) { it.label } }
-                item { ChoiceRow("Translator", s.translateEngine, DESKTOP_ENGINES, { it.desktopNote }) { it.label } }
-                item { ChoiceRow("Bubble font", s.bubbleFont, BubbleFont.entries) { it.label } }
-                if (engine == TranslateEngine.AI) {
-                    item { ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label } }
-                    item { TextRow("API key for ${provider.label}", s.aiKey(provider), hint = "Kept only on this PC", secret = true) }
-                    item { TextRow("Model", s.aiModel, hint = "Empty uses ${provider.defaultModel.ifBlank { "the service default" }}") }
-                    if (provider == AiProvider.LOCAL || provider == AiProvider.CUSTOM) {
+                    Section.ABOUT -> {
                         item {
-                            TextRow(
-                                "Server address", s.aiUrl,
-                                hint = if (provider == AiProvider.LOCAL) "Empty uses http://localhost:11434/v1 (Ollama on this PC)" else "https://…/v1",
+                            ListItem(
+                                headlineContent = { Text("Rawi for Windows $DESKTOP_VERSION") },
+                                supportingContent = {
+                                    Text("Open source manga, manhwa and manhua reader with translation. Works with Tachiyomi and Mihon extensions.")
+                                },
+                            )
+                        }
+                        item {
+                            ListItem(
+                                headlineContent = { Text("Open Rawi's data folder") },
+                                supportingContent = { Text(dataDir.path) },
+                                modifier = Modifier.clickable { runCatching { java.awt.Desktop.getDesktop().open(dataDir.apply { mkdirs() }) } },
                             )
                         }
                     }
-                    item {
-                        TextRow(
-                            "Glossary", s.glossary,
-                            hint = "One per line: Name = translation. The AI also learns names per series.",
-                            singleLine = false,
-                        )
-                    }
-                }
-                item {
-                    Text(
-                        "Rawi finds the text on each page on this PC with Tesseract, then the translator you pick translates it.",
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                item { Header("Downloads") }
-                item {
-                    val translateDownloads by s.translateDownloads.state.collectAsState()
-                    SwitchRow(
-                        "Save downloads translated",
-                        "Uses the translation settings above. Downloaded chapters then read offline with no waiting.",
-                        translateDownloads,
-                    ) { s.translateDownloads.set(it) }
-                }
-                item {
-                    val autoDownload by s.autoDownload.state.collectAsState()
-                    SwitchRow(
-                        "Download new chapters",
-                        "Rawi checks your library a minute after it opens and every 6 hours while open, " +
-                            "and downloads new chapters of saved series.",
-                        autoDownload,
-                    ) { s.autoDownload.set(it) }
-                }
-                item { DownloadsRows() }
-
-                item { Header("Sync") }
-                item {
-                    var syncing by remember { mutableStateOf(false) }
-                    ListItem(
-                        headlineContent = { Text("Sync with another device") },
-                        supportingContent = { Text("Library and reading progress the same on this PC and your phone, over Wi-Fi. Easiest: show the code on the phone and type it here.") },
-                        modifier = Modifier.clickable { syncing = true },
-                    )
-                    if (syncing) SyncDialog(showCodeFirst = false) { syncing = false }
-                }
-
-                item { Header("About") }
-                item {
-                    ListItem(
-                        headlineContent = { Text("Rawi for Windows $DESKTOP_VERSION") },
-                        supportingContent = {
-                            Text("Open source manga, manhwa and manhua reader with translation. Works with Tachiyomi and Mihon extensions.")
-                        },
-                    )
-                }
-                item {
-                    ListItem(
-                        headlineContent = { Text("Open Rawi's data folder") },
-                        supportingContent = { Text(dataDir.path) },
-                        modifier = Modifier.clickable { runCatching { java.awt.Desktop.getDesktop().open(dataDir.apply { mkdirs() }) } },
-                    )
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+private fun LazyListScope.lookRows() {
+    val s = Rawi.settings
+    item {
+        ChoiceRow("Interface size", s.uiScale, UI_SCALES, note = { if (it == 1f) "Windows' own size" else "" }) {
+            "${(it * 100).roundToInt()}%"
+        }
+    }
+    item { Hint("Ctrl + and Ctrl - change it anywhere in the app; Ctrl 0 goes back to 100%.") }
+    item {
+        val palette by s.palette.state.collectAsState()
+        val dark = isDark()
+        // Wraps onto more lines instead of scrolling sideways, which a mouse can't do.
+        FlowRow(
+            Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Palette.entries.forEach { p -> ThemeSwatch(p, p == palette, dark) { s.palette.set(p) } }
+        }
+    }
+    item {
+        val mode by s.themeMode.state.collectAsState()
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+            ThemeMode.entries.forEachIndexed { i, m ->
+                SegmentedButton(mode == m, { s.themeMode.set(m) }, SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) { Text(m.label) }
+            }
+        }
+    }
+    item {
+        val pureBlack by s.pureBlack.state.collectAsState()
+        SwitchRow("Pure black dark theme", "For OLED screens", pureBlack) { s.pureBlack.set(it) }
+    }
+    item { ChoiceRow("Text size", s.textSize, TextSize.entries) { it.label } }
+}
+
+private fun LazyListScope.readerRows() {
+    val s = Rawi.settings
+    item { Header("Pages") }
+    item { ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label } }
+    item { ChoiceRow("Webtoon page width", s.pageWidth, PageWidth.entries) { it.label } }
+    item { Hint("Page size is kept for each series: Ctrl + mouse wheel in the reader, or its - and + buttons.") }
+    item { Header("Auto-scroll") }
+    item { ChoiceRow("Auto-scroll speed", s.autoScrollSpeed, AUTO_SCROLL_SPEEDS) { speedLabel(it) } }
+    item { PauseKeyRow(s.autoScrollPauseKey) }
+    item { Header("Comparing") }
+    item {
+        val side by s.compareSideBySide.state.collectAsState()
+        SwitchRow(
+            "Original next to the translation",
+            "Each page shows the original on the left and the translation on the right.",
+            side,
+        ) { s.compareSideBySide.set(it) }
+    }
+    item { Header("Keys") }
+    item {
+        val pauseKey by s.autoScrollPauseKey.state.collectAsState()
+        Hint(
+            "In the reader: arrow keys, Page Up/Down or Space turn pages, A starts or stops auto-scroll, " +
+                "${keyName(pauseKey)} pauses it (tap to pause or go on, hold to pause while held), " +
+                "+ and - change its speed, T turns translation on or off, O shows the original pages, " +
+                "S puts original and translation side by side, R reads aloud, " +
+                "F11 or F goes full screen, Esc goes back.",
+        )
+    }
+}
+
+private fun LazyListScope.translationRows() {
+    val s = Rawi.settings
+    item {
+        val on by s.translateOn.state.collectAsState()
+        SwitchRow("Translate pages", "Translate each chapter as you read. Also in the reader's top bar, or press T.", on) {
+            s.translateOn.set(it)
+        }
+    }
+    item { ChoiceRow("Translate into", s.translateTarget, TranslateTarget.entries) { it.label } }
+    item { ChoiceRow("Comic language", s.translateSource, TranslateSource.entries) { it.label } }
+    item { ChoiceRow("Translator", s.translateEngine, DESKTOP_ENGINES, { it.desktopNote }) { it.label } }
+    item { ChoiceRow("Bubble font", s.bubbleFont, BubbleFont.entries) { it.label } }
+    item {
+        val sfx by s.translateSfx.state.collectAsState()
+        SwitchRow(
+            "Translate sound effects",
+            "Big sound words drawn over the art, like BAM or ドン. Off leaves them as drawn.",
+            sfx,
+        ) { s.translateSfx.set(it) }
+    }
+    item {
+        Hint(
+            "Rawi finds the text on each page on this PC with Tesseract, then the translator you pick translates it. " +
+                "Fix a page's lines with Fix text in the reader. Names and terms for one series: the button on its page.",
+        )
+    }
+    item { AiRows() }
+}
+
+/** The AI translator's service, key and model; shown only when the AI translator is picked. */
+@Composable
+private fun AiRows() {
+    val s = Rawi.settings
+    val engine by s.translateEngine.state.collectAsState()
+    val provider by s.aiProvider.state.collectAsState()
+    if (engine != TranslateEngine.AI) return
+    Column {
+        Header("AI translator")
+        ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label }
+        TextRow("API key for ${provider.label}", s.aiKey(provider), hint = "Kept only on this PC", secret = true)
+        TextRow("Model", s.aiModel, hint = "Empty uses ${provider.defaultModel.ifBlank { "the service default" }}")
+        if (provider == AiProvider.LOCAL || provider == AiProvider.CUSTOM) {
+            TextRow(
+                "Server address", s.aiUrl,
+                hint = if (provider == AiProvider.LOCAL) "Empty uses http://localhost:11434/v1 (Ollama on this PC)" else "https://…/v1",
+            )
+        }
+        TextRow(
+            "Glossary", s.glossary,
+            hint = "One per line: Name = translation. The AI also learns names per series.",
+            singleLine = false,
+        )
+    }
+}
+
+private fun LazyListScope.readAloudRows() {
+    val s = Rawi.settings
+    item {
+        Hint(
+            "In the reader, the speaker button (or R) reads the translated lines of the page aloud in the language " +
+                "you translate into, with a Windows voice. Needs translation on.",
+        )
+    }
+    item { ChoiceRow("Voice speed", s.readAloudSpeed, READ_ALOUD_SPEEDS) { voiceSpeedLabel(it) } }
+    item {
+        val next by s.readAloudNext.state.collectAsState()
+        SwitchRow("Go on to the next page", "Off stops after one page", next) { s.readAloudNext.set(it) }
+    }
+    item {
+        Hint(
+            "For Arabic, Windows needs an Arabic voice: Windows Settings, Time & language, Language & region, " +
+                "add Arabic, and tick its speech option. English voices come with Windows.",
+        )
+    }
+}
+
+/** A voice speed as a multiple of normal: "1×", "1.25×". */
+private fun voiceSpeedLabel(speed: Float): String =
+    String.format(java.util.Locale.ROOT, "%.2f", speed).trimEnd('0').trimEnd('.') + "×" + if (speed == 1f) " (normal)" else ""
+
+private fun LazyListScope.downloadRows() {
+    val s = Rawi.settings
+    item {
+        val translateDownloads by s.translateDownloads.state.collectAsState()
+        SwitchRow(
+            "Save downloads translated",
+            "Uses your Translation settings. Downloaded chapters then read offline with no waiting.",
+            translateDownloads,
+        ) { s.translateDownloads.set(it) }
+    }
+    item {
+        val autoDownload by s.autoDownload.state.collectAsState()
+        SwitchRow(
+            "Download new chapters",
+            "Rawi checks your library a minute after it opens and every 6 hours while open, " +
+                "and downloads new chapters of saved series.",
+            autoDownload,
+        ) { s.autoDownload.set(it) }
+    }
+    item { DownloadsRows() }
 }
 
 @Composable
