@@ -1,79 +1,62 @@
-# Manga Translator
+# Rawi (راوي)
 
-Free, open source app that translates manga, manhwa and manhua pages into
-**Arabic** or **English**, right on your device. Runs on **Android** and **Windows**.
+<img src="rawi/art/rawi-logo.png" width="96" align="right" alt="Rawi logo" />
 
-Open a page → the app finds the text, translates it, wipes the original text
-out of each bubble and writes the translation in. Arabic is drawn right to left
-with proper letter joining. You can fix any line by hand and save the page as PNG.
+A free, open source reader for manga, manhwa and manhua that **translates the pages while you read**.
+It runs on **Android** and **Windows**, and translates from any language into Arabic, English and
+many others.
 
-## How it works
+## Download
 
-| Step | Android | Windows |
-|------|---------|---------|
-| Read text (OCR) | Google ML Kit, on-device | Windows built-in OCR (`Windows.Media.Ocr`) |
-| Translate | ML Kit on-device (offline after a one-time ~30 MB model download per language), LibreTranslate, or MyMemory | LibreTranslate or MyMemory |
-| Typeset | Flutter text engine: RTL + Arabic shaping, auto-fit font size | same |
+Get the newest version from the [Releases page](https://github.com/ZOLEX-X/manga-translator/releases/latest).
 
-Tall webtoon strips are split into overlapping slices before OCR so small text is still readable.
+- **Android:** `Rawi-…-arm64-v8a.apk` fits almost every phone from the last ten years
+  (`armeabi-v7a` is for older phones, `x86_64` for emulators and Chromebooks). Open the file on your
+  phone and allow installing from your browser or file manager when Android asks.
+- **Windows:** download `Rawi-Windows-….zip`, extract it, and run `Rawi.exe`. Nothing else to
+  install. Windows may say "Windows protected your PC" because the app isn't signed: right-click the
+  zip, choose Properties, tick **Unblock**, press OK, then extract it. Or press More info > Run anyway.
 
-### Source languages
+Rawi comes with no comics. Like other Tachiyomi-style readers, you add an extension repository in
+Rawi and install the sources you want from it.
 
-Japanese, Korean, Chinese, English, Spanish, French, German, Portuguese,
-Italian, Indonesian, Vietnamese, Hindi.
+## What it does
 
-### Translation engines
+- **Works with Tachiyomi / Mihon extensions** (extension API 1.6), on Android and on Windows.
+- **Translates each page as you read:** finds the text in the bubbles, translates it with Google
+  Translate (free, the default) or an AI service with your own key (Gemini, ChatGPT, Claude,
+  DeepSeek, OpenRouter, Groq, Mistral, Ollama or any OpenAI-compatible server), and writes the
+  translation back into the bubble. Arabic, Persian and Urdu are drawn right to left.
+- **Shows its progress:** how many pages are translated, the percentage, and about how long is left.
+- **Fix any line by hand.** Rawi remembers your fixes and the names and terms you set for each series.
+- **Reading:** webtoon scroll or pages (left to right, or right to left for manga), panel by panel,
+  page size per series, auto-scroll, original and translation side by side, reading aloud, and
+  sharpening for low-quality pages.
+- **Library:** lists, history, reading stats, new-chapter alerts, downloads (translated too) for
+  reading offline, search across all your sources, AniList and MyAnimeList sync (with your own client ID for now), backups, app lock.
+- **Phone and PC together:** sync your library over your home Wi-Fi.
+- **Themes:** 12 color themes, light, dark and pure black.
 
-- **On-device (Android)**: free, private, works offline once models are downloaded.
-- **LibreTranslate**: open source. Run your own server for free offline use on Windows:
-  `pip install libretranslate && libretranslate` then set `http://localhost:5000` in Settings.
-- **MyMemory**: online, free, no key, about 5,000 characters a day.
+## Build it yourself
 
-## Windows setup
+The app lives in [`rawi/`](rawi). You need JDK 21 and the Android SDK.
 
-Windows OCR needs the source language installed: **Settings → Time & language →
-Language & region → Add a language** (e.g. Japanese, Korean, Chinese). The OCR
-component comes with it.
-
-## Build
-
-Requires [Flutter](https://docs.flutter.dev/get-started/install) (stable).
-
-```sh
-flutter pub get
-flutter test
-flutter run                      # on a connected Android device
-flutter build apk --release      # Android
-flutter build windows --release  # Windows (run on Windows)
+```
+cd rawi
+./gradlew :app:assembleDebug        # Android, debug build
+./gradlew :desktop:run              # Windows/Linux desktop app
+./gradlew :app:testDebugUnitTest :desktop:test
 ```
 
-GitHub Actions builds an APK and a Windows folder on every push (see `.github/workflows/build.yml`).
+Release APKs are signed only when `RAWI_KEYSTORE` names a properties file with `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`. The Windows zip is made by
+`rawi/desktop/windows/package.sh`.
 
-## Code map
-
-- `lib/core/ocr.dart`: OCR engines (ML Kit, Windows OCR via PowerShell)
-- `lib/core/grouping.dart`: merges OCR lines into bubbles, tiles tall pages
-- `lib/core/translate.dart`: translation engines
-- `lib/core/typeset.dart`: covers old text, fits and draws the translation
-- `lib/core/pipeline.dart`: glues the steps together
-- `lib/main.dart`: the app screen
-
-## Known limits (v0.1)
-
-- Bubbles are found by grouping nearby OCR lines, not by a bubble detector, so
-  text over busy artwork or sound effects may be grouped oddly.
-- Text is covered with the bubble's main color, not inpainted, so text drawn over
-  artwork leaves a flat patch.
-- Japanese vertical text and stylised fonts are read less reliably than with
-  manga-specific OCR (e.g. manga-ocr).
-
-## Roadmap ideas
-
-- Bubble/text detection model (comic-text-detector, ONNX) shared by both platforms
-- Manga-specific OCR (manga-ocr) and offline NLLB / Opus-MT translation on Windows
-- Batch translate a whole chapter folder or CBZ
-- Inpainting (LaMa) for text over artwork
+The Flutter folders at the top of the repository (`lib/`, `android/`, `windows/`) are the first
+prototype, Manga Translator 0.1, kept for reference.
 
 ## License
 
-MIT
+[Apache License 2.0](LICENSE). `rawi/extension-api/` comes from [Mihon](https://github.com/mihonapp/mihon)
+(Apache-2.0, see its [NOTICE](rawi/extension-api/NOTICE)). The bundled bubble fonts are under the
+SIL Open Font License (`rawi/app/src/main/assets/fonts/OFL.txt`).

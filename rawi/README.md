@@ -2,7 +2,7 @@
 
 <img src="art/rawi-logo.png" width="96" align="right" />
 
-An open source Android reader for manga, manhwa and manhua that translates pages while you read.
+An open source reader for manga, manhwa and manhua, for Android and Windows, that translates pages while you read. See the [main README](../README.md) for downloads.
 
 - **Works with Tachiyomi / Mihon extensions.** Add any extension repo (for example a link ending in
   `index.min.json` or `index.pb`), install sources inside Rawi, and browse them. Rawi implements the

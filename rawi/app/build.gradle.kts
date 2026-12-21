@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,13 +21,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The release key stays out of the repo: RAWI_KEYSTORE names a properties file (storeFile,
+    // storePassword, keyAlias, keyPassword). Without it, release APKs are built unsigned.
+    val keystore = System.getenv("RAWI_KEYSTORE")?.let(::File)?.takeIf { it.exists() }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
     signingConfigs {
-        // A fixed key kept in the repo, so each new APK installs over the last one.
-        create("release") {
-            storeFile = file("rawi-release.jks")
-            storePassword = "rawi-open"
-            keyAlias = "rawi"
-            keyPassword = "rawi-open"
+        if (keystore != null) create("release") {
+            storeFile = file(keystore.getProperty("storeFile"))
+            storePassword = keystore.getProperty("storePassword")
+            keyAlias = keystore.getProperty("keyAlias")
+            keyPassword = keystore.getProperty("keyPassword")
         }
     }
 
@@ -34,7 +39,7 @@ android {
             // Extensions call into okhttp, jsoup, kotlinx and the extension API by name,
             // and are themselves minified with short class names, so the app is not minified.
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
