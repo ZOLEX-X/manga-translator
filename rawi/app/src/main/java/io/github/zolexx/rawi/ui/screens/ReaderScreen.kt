@@ -1,6 +1,16 @@
 package io.github.zolexx.rawi.ui.screens
 
 import android.app.Activity
+import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import io.github.zolexx.rawi.reader.Panel
+import io.github.zolexx.rawi.reader.Panels
+import kotlin.math.abs
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -171,6 +181,8 @@ fun ReaderScreen(screen: Screen.Reader) {
     // Compare: the original pages for a moment, or each original next to its translation.
     var showOriginal by remember { mutableStateOf(false) }
     val sideBySide by Rawi.settings.compareSideBySide.state.collectAsState()
+    val panelByPanel by Rawi.settings.panelByPanel.state.collectAsState()
+    var panelLabel by remember(chapterIndex) { mutableStateOf<String?>(null) }
     var reading by remember(chapterIndex) { mutableStateOf(false) }
     var readingPage by remember { mutableIntStateOf(0) }
     val mode by Rawi.settings.readingMode.state.collectAsState()
@@ -292,6 +304,8 @@ fun ReaderScreen(screen: Screen.Reader) {
         reading = false
     }
     val pageMode = if (translator == null) PageMode.SINGLE else if (showOriginal) PageMode.ORIGINAL else if (sideBySide) PageMode.BOTH else PageMode.SINGLE
+    // Panel by panel: page modes only, one page at a time. Taps on the sides then step through panels.
+    val panels = panelByPanel && mode != ReadingMode.WEBTOON && pageMode != PageMode.BOTH
 
     Box(
         Modifier
@@ -310,9 +324,17 @@ fun ReaderScreen(screen: Screen.Reader) {
                 if (event.type == KeyEventType.KeyDown) turns.tryEmit(step)
                 true
             }
-            .pointerInput(Unit) {
+            .pointerInput(translator, panels, mode) {
                 detectTapGestures(
-                    onTap = { menu = !menu },
+                    onTap = { at ->
+                        val third = size.width / 3f
+                        val rtl = mode == ReadingMode.PAGED_RTL
+                        when {
+                            !panels || at.x in third..third * 2 -> menu = !menu
+                            at.x < third -> turns.tryEmit(if (rtl) 1 else -1)
+                            else -> turns.tryEmit(if (rtl) -1 else 1)
+                        }
+                    },
                     onLongPress = { at ->
                         val point = at + readerOrigin
                         if (translator != null) fixing = pageBounds.entries.firstOrNull { it.value.contains(point) }?.key ?: current
@@ -374,6 +396,13 @@ fun ReaderScreen(screen: Screen.Reader) {
                     onScrollEnd = { autoScroll = false },
                     footer = { ChapterEnd(hasNext, hasPrev, ::goNext, ::goPrev) },
                 )
+                panels -> PanelReader(
+                    list.size, loader, translator, pageMode, current, seek, turns, rtl = mode == ReadingMode.PAGED_RTL,
+                    onPanel = { panelLabel = it },
+                    onPage = { current = it },
+                    onFinished = { finished = true },
+                    footer = { ChapterEnd(hasNext, hasPrev, ::goNext, ::goPrev) },
+                )
                 else -> PagedReader(
                     list.size, loader, translator, pageMode, current, seek, turns, pageBounds, rtl = mode == ReadingMode.PAGED_RTL,
                     onPage = { current = it },
@@ -406,6 +435,7 @@ fun ReaderScreen(screen: Screen.Reader) {
             TopMenu(
                 title = screen.ref.title,
                 subtitle = chapter.name + (list?.let { "  ·  ${current + 1} / ${it.size}" } ?: "") +
+                    (panelLabel?.takeIf { panels }?.let { "  ·  $it" } ?: "") +
                     if (savedPages != null) "  ·  saved" else "",
                 translateOn = translateOn,
                 onBack = { nav.pop() },
@@ -547,6 +577,137 @@ private fun PagedReader(
     }
 }
 
+/**
+ * One page at a time, zoomed into one panel at a time in reading order: a swipe or a side tap (and the
+ * volume buttons) moves to the next panel, then the next page. Pages without clear panels show whole.
+ */
+@Composable
+private fun PanelReader(
+    count: Int,
+    loader: ChapterLoader,
+    translator: ChapterTranslator?,
+    view: PageMode,
+    start: Int,
+    seek: Int?,
+    turns: SharedFlow<Int>,
+    rtl: Boolean,
+    onPanel: (String?) -> Unit,
+    onPage: (Int) -> Unit,
+    onFinished: () -> Unit,
+    footer: @Composable () -> Unit,
+) {
+    // Pages 0 until count, then the chapter's end at count.
+    var page by remember { mutableIntStateOf(start.coerceIn(0, count - 1)) }
+    // The slider and read aloud jump here; the seek left from before this reader opened doesn't.
+    var seekSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(seek) {
+        if (seekSeen) seek?.let { page = it.coerceIn(0, count - 1) }
+        seekSeen = true
+    }
+    LaunchedEffect(page) {
+        if (page < count) onPage(page)
+        if (page >= count - 1) onFinished()
+    }
+    val found = remember(loader, rtl) { mutableStateMapOf<Int, List<Panel>>() }
+    // Going back starts at a page's last panel.
+    var backTo by remember { mutableIntStateOf(-1) }
+    var panel by remember(page) { mutableIntStateOf(if (backTo == page) Int.MAX_VALUE else 0) }
+    val panels = found[page].orEmpty()
+    val shown = if (panels.isEmpty()) -1 else panel.coerceIn(0, panels.lastIndex)
+    LaunchedEffect(shown, panels.size) { onPanel(if (shown < 0) null else "panel ${shown + 1} of ${panels.size}") }
+    DisposableEffect(Unit) { onDispose { onPanel(null) } }
+    // A lambda, not a local fun: Compose would keep a reference to a local fun with the page it first saw.
+    val go = { step: Int ->
+        val list = found[page].orEmpty()
+        val nextPanel = if (list.isEmpty()) -1 else panel.coerceIn(0, list.lastIndex) + step
+        val next = page + step
+        when {
+            nextPanel in list.indices -> panel = nextPanel
+            next in 0..count -> {
+                backTo = if (step < 0) next else -1
+                page = next
+            }
+        }
+    }
+    val turn by rememberUpdatedState(go)
+    LaunchedEffect(turns) { turns.collect { turn(it) } }
+    Box(
+        Modifier.fillMaxSize().pointerInput(rtl) {
+            var dragged = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dragged = 0f },
+                onDragEnd = { if (abs(dragged) > 80.dp.toPx()) turn(if ((dragged < 0) != rtl) 1 else -1) },
+            ) { change, amount ->
+                change.consume()
+                dragged += amount
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (page >= count) footer() else PanelPage(page, loader, translator, view, found, shown, rtl)
+    }
+}
+
+@Composable
+private fun PanelPage(
+    page: Int,
+    loader: ChapterLoader,
+    translator: ChapterTranslator?,
+    view: PageMode,
+    found: MutableMap<Int, List<Panel>>,
+    shown: Int,
+    rtl: Boolean,
+) {
+    val panels = found[page].orEmpty()
+    val loaded = rememberLoadedPage(page, loader, translator, original = view == PageMode.ORIGINAL)
+    val single = (loaded.state as? PageState.Ready)?.slices?.singleOrNull()
+    if (single != null && page !in found) {
+        LaunchedEffect(single) {
+            found[page] = withContext(Dispatchers.Default) {
+                val full = single.asAndroidBitmap()
+                val w = minOf(full.width, 400)
+                val h = (full.height * w / full.width).coerceAtLeast(1)
+                val small = Bitmap.createScaledBitmap(full, w, h, false)
+                val pixels = IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }
+                if (small !== full) small.recycle()
+                Panels.find(w, h, rtl) { x, y -> pixels[y * w + x] }
+            }
+        }
+    }
+    if (single != null && shown >= 0) {
+        var viewSize by remember { mutableStateOf(IntSize.Zero) }
+        val viewW = viewSize.width.toFloat()
+        val viewH = viewSize.height.toFloat()
+        val fit = if (viewSize == IntSize.Zero) 0f else minOf(viewW / single.width, viewH / single.height)
+        val zoom = Panels.zoom(
+            panels[shown], (viewW - single.width * fit) / 2, (viewH - single.height * fit) / 2,
+            single.width * fit, single.height * fit, viewW, viewH,
+        )
+        val scale by animateFloatAsState(zoom.scale)
+        val x by animateFloatAsState(zoom.x)
+        val y by animateFloatAsState(zoom.y)
+        val sharpen by Rawi.settings.sharpen.state.collectAsState()
+        Image(
+            single, null,
+            Modifier.fillMaxSize()
+                .onSizeChanged { viewSize = it }
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = x
+                    translationY = y
+                }
+                .sharpen(single.width, single.height, sharpen.amount),
+            contentScale = ContentScale.Fit,
+        )
+    } else {
+        // Still loading, no clear panels, or a tall strip: the whole page, scrolled like the page modes.
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+            PageContent(page, loaded, Modifier.fillMaxWidth())
+        }
+    }
+}
+
 /** How a page shows: as read (translated when ready), the original only, or both side by side. */
 private enum class PageMode { SINGLE, ORIGINAL, BOTH }
 
@@ -580,16 +741,26 @@ private fun PageView(
 ) {
     DisposableEffect(index) { onDispose { pageBounds.remove(index) } }
     val placed = modifier.onGloballyPositioned { pageBounds[index] = it.boundsInRoot() }
+    PageContent(index, rememberLoadedPage(index, loader, translator, original, columns), placed)
+}
+
+private class LoadedPage {
+    var state by mutableStateOf<PageState>(PageState.Loading)
+    var retry by mutableIntStateOf(0)
+}
+
+/** Page [index] decoded for the screen: its translation once ready, unless [original]. */
+@Composable
+private fun rememberLoadedPage(index: Int, loader: ChapterLoader, translator: ChapterTranslator?, original: Boolean, columns: Int = 1): LoadedPage {
+    val page = remember(index) { LoadedPage() }
     val ready by (translator?.ready ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<Int, String>()) })
         .collectAsState()
     val key = if (original) null else ready[index]
-    var retry by remember { mutableIntStateOf(0) }
-    var state by remember(index) { mutableStateOf<PageState>(PageState.Loading) }
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } / columns
 
     // The old image stays on screen until the new one is decoded, so swapping in a translation doesn't flash.
-    LaunchedEffect(index, key, retry) {
-        state = try {
+    LaunchedEffect(index, key, page.retry) {
+        page.state = try {
             val translated = if (key != null) translator?.image(index) else null
             val bytes = translated ?: loader.bytes(index)
             PageState.Ready(withContext(Dispatchers.Default) { ImageSlices.decode(bytes, width) }, translated != null)
@@ -599,8 +770,12 @@ private fun PageView(
             PageState.Failed(e.message ?: e.javaClass.simpleName)
         }
     }
+    return page
+}
 
-    when (val s = state) {
+@Composable
+private fun PageContent(index: Int, page: LoadedPage, placed: Modifier) {
+    when (val s = page.state) {
         PageState.Loading -> Box(placed.aspectRatio(0.7f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
@@ -611,7 +786,7 @@ private fun PageView(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Page ${index + 1} didn't load", color = Color.White)
                 Text(s.message, color = Color.White.copy(alpha = 0.7f), textAlign = TextAlign.Center)
-                TextButton({ retry++ }) { Text("Retry") }
+                TextButton({ page.retry++ }) { Text("Retry") }
             }
         }
         is PageState.Ready -> Column(placed) {
@@ -819,6 +994,8 @@ private fun ReaderSettingsSheet(pageSize: Pref<Float>, onDismiss: () -> Unit) {
             )
             Text("Reading", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
             ChoiceRow("Reading mode", s.readingMode, ReadingMode.entries) { it.label }
+            val panels by s.panelByPanel.state.collectAsState()
+            SwitchRow("Panel by panel", "Page modes: swipe or tap the sides for the next panel", panels) { s.panelByPanel.set(it) }
             val size by pageSize.state.collectAsState()
             SliderRow("Page size for this series: ${(size * 100).roundToInt()}% (or pinch the page)", size, PAGE_SIZES) { pageSize.set(it) }
             SwitchRow("Keep screen on", null, keepOn) { s.keepScreenOn.set(it) }

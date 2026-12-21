@@ -135,6 +135,8 @@ class Settings(context: Context) {
     /** Search across sources shows each series once, with every source that has it. */
     val searchMerged = bool("search_merged", true)
     val sharpen = enum("sharpen", Sharpen.OFF)
+    /** Page modes only: steps through the panels of each page, zoomed in, before turning the page. */
+    val panelByPanel = bool("panel_by_panel", false)
     val aiProvider = enum("ai_provider", AiProvider.GEMINI)
     val aiModel = string("ai_model", "")
     val aiUrl = string("ai_url", "")

@@ -106,7 +106,7 @@ import io.github.zolexx.rawi.ui.theme.scheme
 /** The pages of Settings, listed on its first page. */
 private enum class Section(val title: String, val summary: String) {
     LOOK("Appearance", "Theme, colors, text size"),
-    READER("Reader", "Reading mode, page turning, sharpening, comparing, screen"),
+    READER("Reader", "Reading mode, page turning, sharpening, panel by panel, comparing, screen"),
     TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
     READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
     DOWNLOADS("Downloads and updates", "Saved chapters, checks for new chapters"),
@@ -231,6 +231,15 @@ private fun LazyListScope.readerRows() {
             Sharpen.entries,
             note = { if (it == Sharpen.OFF) "" else "Only pages smaller than the screen. Android 13 or newer." },
         ) { it.label }
+    }
+    item {
+        val panels by s.panelByPanel.state.collectAsState()
+        SwitchRow(
+            "Panel by panel",
+            "Page modes zoom into one panel at a time, in reading order. Swipe or tap the sides for the next panel. " +
+                "Pages without clear borders between panels show whole.",
+            panels,
+        ) { s.panelByPanel.set(it) }
     }
     item {
         val volume by s.volumeKeys.state.collectAsState()

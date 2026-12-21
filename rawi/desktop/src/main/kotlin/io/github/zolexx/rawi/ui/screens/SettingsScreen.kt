@@ -99,7 +99,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.11"
+const val DESKTOP_VERSION = "0.12"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -113,7 +113,7 @@ private val TranslateEngine.desktopNote: String
 /** The pages of Settings, listed on its first page. */
 private enum class Section(val title: String, val summary: String) {
     LOOK("Appearance", "Interface size, theme, colors, text size"),
-    READER("Reader", "Reading mode, page width, sharpening, auto-scroll, comparing, keys"),
+    READER("Reader", "Reading mode, page width, sharpening, panel by panel, auto-scroll, comparing, keys"),
     TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
     READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
     DOWNLOADS("Downloads", "Saved chapters, new chapters"),
@@ -246,6 +246,15 @@ private fun LazyListScope.readerRows() {
             it.label
         }
     }
+    item {
+        val panels by s.panelByPanel.state.collectAsState()
+        SwitchRow(
+            "Panel by panel",
+            "Page modes zoom into one panel at a time, in reading order, before turning the page. " +
+                "Pages without clear borders between panels show whole. P in the reader.",
+            panels,
+        ) { s.panelByPanel.set(it) }
+    }
     item { Header("Auto-scroll") }
     item { ChoiceRow("Auto-scroll speed", s.autoScrollSpeed, AUTO_SCROLL_SPEEDS) { speedLabel(it) } }
     item { PauseKeyRow(s.autoScrollPauseKey) }
@@ -265,7 +274,7 @@ private fun LazyListScope.readerRows() {
             "In the reader: arrow keys, Page Up/Down or Space turn pages, A starts or stops auto-scroll, " +
                 "${keyName(pauseKey)} pauses it (tap to pause or go on, hold to pause while held), " +
                 "+ and - change its speed, T turns translation on or off, O shows the original pages, " +
-                "S puts original and translation side by side, R reads aloud, " +
+                "S puts original and translation side by side, R reads aloud, P reads panel by panel, " +
                 "F11 or F goes full screen, Esc goes back.",
         )
     }

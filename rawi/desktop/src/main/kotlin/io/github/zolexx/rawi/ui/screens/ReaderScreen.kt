@@ -1,6 +1,12 @@
 package io.github.zolexx.rawi.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.asSkiaBitmap
+import io.github.zolexx.rawi.reader.Panel
+import io.github.zolexx.rawi.reader.Panels
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -92,6 +98,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -215,6 +222,8 @@ fun ReaderScreen(screen: Screen.Reader) {
     // Compare: the original pages for a moment (O), or each original next to its translation (S).
     var showOriginal by remember { mutableStateOf(false) }
     val sideBySide by Rawi.settings.compareSideBySide.state.collectAsState()
+    val panelByPanel by Rawi.settings.panelByPanel.state.collectAsState()
+    var panelLabel by remember(chapterIndex) { mutableStateOf<String?>(null) }
     val pageMode = if (translator == null) PageMode.SINGLE else if (showOriginal) PageMode.ORIGINAL else if (sideBySide) PageMode.BOTH else PageMode.SINGLE
     // Read aloud (R): the reader follows the page being read.
     var reading by remember(chapterIndex) { mutableStateOf(false) }
@@ -350,6 +359,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                         Rawi.settings.compareSideBySide.set(!sideBySide)
                     }
                     e.key == Key.R -> reading = !reading
+                    e.key == Key.P -> Rawi.settings.panelByPanel.set(!panelByPanel)
                     e.key == Key.A -> autoScroll = !autoScroll
                     e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd -> changeSpeed(1)
                     e.key == Key.Minus || e.key == Key.NumPadSubtract -> changeSpeed(-1)
@@ -384,6 +394,8 @@ fun ReaderScreen(screen: Screen.Reader) {
                 loader, translator, pageMode, pages, current, turns,
                 zoom = pageSize,
                 rtl = mode == ReadingMode.PAGED_RTL,
+                panelByPanel = panelByPanel && pageMode != PageMode.BOTH,
+                onPanel = { panelLabel = it },
                 onPage = { current = it },
                 onPastEnd = {
                     finished = true
@@ -474,7 +486,8 @@ fun ReaderScreen(screen: Screen.Reader) {
             AnimatedVisibility(menu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f), shape = MaterialTheme.shapes.large, modifier = Modifier.padding(16.dp).width(760.dp)) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${current + 1} / $pages", style = MaterialTheme.typography.labelLarge)
+                        val panelText = panelLabel?.takeIf { mode != ReadingMode.WEBTOON && panelByPanel }?.let { " · $it" } ?: ""
+                        Text("${current + 1} / $pages$panelText", style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.width(12.dp))
                         if (pages > 1) {
                             Slider(
@@ -538,6 +551,13 @@ private fun ModeMenu() {
                     open = false
                 })
             }
+            HorizontalDivider()
+            val panels by Rawi.settings.panelByPanel.state.collectAsState()
+            DropdownMenuItem(
+                text = { Text("Panel by panel (P)") },
+                leadingIcon = { Checkbox(panels, null) },
+                onClick = { Rawi.settings.panelByPanel.set(!panels) },
+            )
         }
     }
 }
@@ -663,30 +683,50 @@ private fun PagedReader(
     turns: MutableSharedFlow<Int>,
     zoom: Float,
     rtl: Boolean,
+    panelByPanel: Boolean,
+    onPanel: (String?) -> Unit,
     onPage: (Int) -> Unit,
     onPastEnd: () -> Unit,
     onTap: () -> Unit,
 ) {
     val page = current.coerceIn(0, count - 1)
-    fun go(step: Int) {
+    // Panel by panel: the panels found on each page and the one shown. Going back starts at a page's last panel.
+    val found = remember(loader, rtl) { mutableStateMapOf<Int, List<Panel>>() }
+    var backTo by remember { mutableIntStateOf(-1) }
+    var panel by remember(page) { mutableIntStateOf(if (backTo == page) Int.MAX_VALUE else 0) }
+    val panels = if (panelByPanel) found[page].orEmpty() else emptyList()
+    val shown = if (panels.isEmpty()) -1 else panel.coerceIn(0, panels.lastIndex)
+    LaunchedEffect(shown, panels.size) { onPanel(if (shown < 0) null else "panel ${shown + 1} of ${panels.size}") }
+    DisposableEffect(Unit) { onDispose { onPanel(null) } }
+    // Reads the panel state afresh, so quick key presses each move one panel. A lambda, not a local
+    // fun: Compose remembers a reference to a local fun once, with the page it first saw.
+    val go = { step: Int ->
+        val list = if (panelByPanel) found[page].orEmpty() else emptyList()
+        val nextPanel = if (list.isEmpty()) -1 else panel.coerceIn(0, list.lastIndex) + step
         val next = page + step
         when {
+            nextPanel in list.indices -> panel = nextPanel
             next >= count -> onPastEnd()
-            next >= 0 -> onPage(next)
+            next >= 0 -> {
+                backTo = if (step < 0) next else -1
+                onPage(next)
+            }
         }
     }
-    LaunchedEffect(turns, page, count) { turns.collect { go(it) } }
+    val turn by rememberUpdatedState(go)
+    // One collector for the whole chapter: turns sent while it restarted would be lost.
+    LaunchedEffect(turns) { turns.collect { turn(it) } }
     // The next pages download while this one is read.
     LaunchedEffect(page) {
         for (i in page + 1..minOf(page + 2, count - 1)) launch { runCatching { loader.bytes(i) } }
     }
     BoxWithConstraints(
-        Modifier.fillMaxSize().pointerInput(page, rtl) {
+        Modifier.fillMaxSize().pointerInput(rtl) {
             detectTapGestures { offset ->
                 val third = size.width / 3f
                 when {
-                    offset.x < third -> go(if (rtl) 1 else -1)
-                    offset.x > third * 2 -> go(if (rtl) -1 else 1)
+                    offset.x < third -> turn(if (rtl) 1 else -1)
+                    offset.x > third * 2 -> turn(if (rtl) -1 else 1)
                     else -> onTap()
                 }
             }
@@ -703,6 +743,29 @@ private fun PagedReader(
         val maxX = constraints.maxWidth * (zoom - 1).coerceAtLeast(0f) / 2
         val maxY = constraints.maxHeight * (zoom - 1).coerceAtLeast(0f) / 2
         val waiting = states.firstOrNull { it.full == null }
+        val image = states.singleOrNull()?.full
+        if (panelByPanel && image != null && page !in found) {
+            LaunchedEffect(image) {
+                found[page] = withContext(Dispatchers.Default) {
+                    val bitmap = image.asSkiaBitmap()
+                    Panels.find(bitmap.width, bitmap.height, rtl) { x, y -> bitmap.getColor(x, y) }
+                }
+            }
+        }
+        // The shown panel, as large as fits, for the page drawn fitted in the middle of the view.
+        val panelZoom = if (shown >= 0 && image != null) {
+            val viewW = constraints.maxWidth.toFloat()
+            val viewH = constraints.maxHeight.toFloat()
+            val fit = minOf(viewW / image.width, viewH / image.height)
+            val w = image.width * fit
+            val h = image.height * fit
+            Panels.zoom(panels[shown], (viewW - w) / 2, (viewH - h) / 2, w, h, viewW, viewH)
+        } else {
+            null
+        }
+        val panelScale by animateFloatAsState(panelZoom?.scale ?: 1f)
+        val panelX by animateFloatAsState(panelZoom?.x ?: 0f)
+        val panelY by animateFloatAsState(panelZoom?.y ?: 0f)
         if (waiting == null) {
             Row(
                 Modifier.fillMaxSize()
@@ -713,10 +776,17 @@ private fun PagedReader(
                         }
                     }
                     .graphicsLayer {
-                        scaleX = zoom
-                        scaleY = zoom
-                        translationX = pan.x
-                        translationY = pan.y
+                        if (panelZoom != null) {
+                            scaleX = panelScale
+                            scaleY = panelScale
+                            translationX = panelX
+                            translationY = panelY
+                        } else {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = pan.x
+                            translationY = pan.y
+                        }
                     },
             ) {
                 val sharpen by Rawi.settings.sharpen.state.collectAsState()
