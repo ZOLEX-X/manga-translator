@@ -74,7 +74,7 @@ WORK="$BUILD/windows/launcher"
 rm -rf "$WORK" && mkdir -p "$WORK"
 convert "$ROOT/art/rawi-logo.png" -background none -define icon:auto-resize=256,128,64,48,32,16 "$WORK/rawi.ico"
 cp "$HERE/rawi.rc" "$WORK/"
-NUM=$(echo "$VERSION.0.0.0" | cut -d. -f1-4 | tr . ,)
+NUM=$(echo "${VERSION%%-*}.0.0.0" | cut -d. -f1-4 | tr . ,)  # Windows wants numbers only: 0.15-beta gives 0,15,0,0
 x86_64-w64-mingw32-windres -DRAWI_VERSION="\\\"$VERSION\\\"" -DRAWI_VERSION_NUM="$NUM" "$WORK/rawi.rc" -O coff -o "$WORK/rawi.res"
 x86_64-w64-mingw32-gcc -O2 -municode -mwindows -s -o "$DIST/Rawi.exe" "$HERE/launcher.c" "$WORK/rawi.res"
 
