@@ -86,7 +86,7 @@ class PageResult(val image: ByteArray?, val note: String? = null, val lines: Lis
  */
 object PageTranslator {
 
-    const val VERSION = 1
+    const val VERSION = 2
 
     // A webtoon strip is read in slices, so the text finder works on a bounded image.
     private const val TILE_MAX = 1600
@@ -113,9 +113,9 @@ object PageTranslator {
         val img = cpu.withLock { decode(page) } ?: return PageResult(null)
         try {
             val bubbles = cpu.withLock {
-                BubbleGrouper.group(recognize(img, config.source.script).filter(BubbleGrouper::usable))
+                BubbleGrouper.group(recognize(img, config.source.script).filter { BubbleGrouper.usable(it, plain = isPlain(img, it.box)) })
                     // Text over artwork or screentone still gets translated, drawn in a caption box.
-                    .onEach { it.flat = sampleBackground(img, it.box).second >= MIN_FLAT_SHARE }
+                    .onEach { it.flat = isPlain(img, it.box) }
                     .filterNot { !config.sfx && !it.flat && BubbleGrouper.looksLikeSoundEffect(it.text) }
             }
             if (bubbles.isEmpty()) return PageResult(null)
@@ -256,7 +256,11 @@ object PageTranslator {
                 val cover = bubble.box.inflate(if (bubble.flat) 4f else 8f)
                 val radius = if (bubble.flat) 6f else 14f
                 canvas.drawRRect(RRect.makeLTRB(cover.left, cover.top, cover.right, cover.bottom, radius), fill)
-                val area = if (bubble.flat) roomInBubble(img, textArea(bubble), background) else textArea(bubble)
+                val area = if (bubble.flat) {
+                    BubbleGrouper.roomInBubble(textArea(bubble), background) { x, y -> if (x in 0 until img.width && y in 0 until img.height) img.pixel(x, y) else null }
+                } else {
+                    textArea(bubble)
+                }
                 val ink = if (luminance(background) / 255f > 0.45f) BLACK else WHITE
                 val paragraph = fitText(bubble.translation, area.width, area.height, rtlText(bubble.translation, rtl), ink, font)
                 paragraph.paint(canvas, area.left, area.top + (area.height - paragraph.height) / 2)
@@ -281,37 +285,6 @@ object PageTranslator {
         if (!bubble.vertical) return bubble.box
         val half = max(bubble.box.width, bubble.box.height * 0.7f) / 2
         return Box(bubble.box.centerX - half, bubble.box.top, bubble.box.centerX + half, bubble.box.bottom)
-    }
-
-    /**
-     * The space the translation may use: [area] grown towards the bubble's outline, so a short line in
-     * a big bubble isn't drawn tiny. Scans out from the middle while the bubble's [fill] color goes on,
-     * then keeps the inner part, since bubbles are round.
-     */
-    private fun roomInBubble(img: PageImage, area: Box, fill: Int): Box {
-        fun same(x: Int, y: Int): Boolean {
-            if (x !in 0 until img.width || y !in 0 until img.height) return false
-            val c = img.pixel(x, y)
-            return abs((c shr 16 and 0xff) - (fill shr 16 and 0xff)) + abs((c shr 8 and 0xff) - (fill shr 8 and 0xff)) +
-                abs((c and 0xff) - (fill and 0xff)) < 60
-        }
-        val cx = area.centerX.toInt()
-        val cy = area.centerY.toInt()
-        val maxGrowX = area.width.toInt()
-        val maxGrowY = area.height.toInt() * 2
-        fun reach(from: Int, step: Int, limit: Int, at: (Int) -> Boolean): Int {
-            var d = 0
-            while (d < limit && at(from + step * (d + 1))) d++
-            return d
-        }
-        val left = reach(area.left.toInt(), -1, maxGrowX) { same(it, cy) }
-        val right = reach(area.right.toInt(), 1, maxGrowX) { same(it, cy) }
-        val up = reach(area.top.toInt(), -1, maxGrowY) { same(cx, it) }
-        val down = reach(area.bottom.toInt(), 1, maxGrowY) { same(cx, it) }
-        // About two thirds of the free space: the inside of an oval, with a margin from its outline.
-        val grownX = min(left, right) * 0.65f
-        val grownY = min(up, down) * 0.55f
-        return Box(area.left - grownX, area.top - grownY, area.right + grownX, area.bottom + grownY)
     }
 
     /** Largest text size, by binary search, at which the text wraps inside the area. */
@@ -352,6 +325,9 @@ object PageTranslator {
     }
 
     /** Most common color on the ring just outside the box (usually the bubble fill), and its share. */
+    /** Text on a plain bubble or box, not over art. */
+    private fun isPlain(img: PageImage, box: Box) = sampleBackground(img, box).second >= MIN_FLAT_SHARE
+
     private fun sampleBackground(img: PageImage, box: Box): Pair<Int, Float> {
         val ring = box.inflate(3f)
         val counts = HashMap<Int, Int>()

@@ -2,18 +2,19 @@ package io.github.zolexx.rawi.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.graphics.asSkiaBitmap
-import io.github.zolexx.rawi.reader.Panel
-import io.github.zolexx.rawi.reader.Panels
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,72 +23,49 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isCtrlPressed
-import androidx.compose.ui.input.pointer.onPointerEvent
-import io.github.zolexx.rawi.data.PAGE_SIZES
-import kotlin.math.roundToInt
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.material3.RadioButton
-import io.github.zolexx.rawi.translate.SpeechException
-import io.github.zolexx.rawi.translate.readAloud
-import io.github.zolexx.rawi.ui.CompareIcon
-import io.github.zolexx.rawi.ui.sharpen
-import io.github.zolexx.rawi.ui.Toasts
-import io.github.zolexx.rawi.ui.VolumeIcon
-import io.github.zolexx.rawi.translate.ChapterTranslator
-import io.github.zolexx.rawi.translate.Corrections
-import io.github.zolexx.rawi.translate.PageLine
-import io.github.zolexx.rawi.translate.TranslateConfig
-import io.github.zolexx.rawi.translate.TranslateIcon
-import io.github.zolexx.rawi.ui.formatEta
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,55 +74,77 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.zolexx.rawi.Rawi
+import io.github.zolexx.rawi.data.AUTO_SCROLL_SPEEDS
+import io.github.zolexx.rawi.data.PAGE_SIZES
 import io.github.zolexx.rawi.data.ReadingMode
 import io.github.zolexx.rawi.data.Tracking
 import io.github.zolexx.rawi.reader.ChapterLoader
+import io.github.zolexx.rawi.reader.Panel
+import io.github.zolexx.rawi.reader.Panels
+import io.github.zolexx.rawi.translate.ChapterTranslator
+import io.github.zolexx.rawi.translate.Corrections
+import io.github.zolexx.rawi.translate.PageLine
+import io.github.zolexx.rawi.translate.SpeechException
+import io.github.zolexx.rawi.translate.TranslateConfig
+import io.github.zolexx.rawi.translate.TranslateIcon
+import io.github.zolexx.rawi.translate.readAloud
+import io.github.zolexx.rawi.ui.CompareIcon
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.LocalToggleFullScreen
 import io.github.zolexx.rawi.ui.Message
+import io.github.zolexx.rawi.ui.PageTurn
 import io.github.zolexx.rawi.ui.Screen
+import io.github.zolexx.rawi.ui.Toasts
+import io.github.zolexx.rawi.ui.VolumeIcon
+import io.github.zolexx.rawi.ui.formatEta
+import io.github.zolexx.rawi.ui.sharpen
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.IRect
 import org.jetbrains.skia.Image
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.VerticalScrollbar
-import androidx.compose.foundation.LocalScrollbarStyle
-import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.filled.PlayArrow
-import io.github.zolexx.rawi.data.AUTO_SCROLL_SPEEDS
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 /** A pause-key press shorter than this is a tap (pause or resume); longer is a hold (pause while held). */
 private const val PAUSE_HOLD_MS = 300L
@@ -223,6 +223,7 @@ fun ReaderScreen(screen: Screen.Reader) {
     var showOriginal by remember { mutableStateOf(false) }
     val sideBySide by Rawi.settings.compareSideBySide.state.collectAsState()
     val panelByPanel by Rawi.settings.panelByPanel.state.collectAsState()
+    val book by Rawi.settings.bookTurn.state.collectAsState()
     var panelLabel by remember(chapterIndex) { mutableStateOf<String?>(null) }
     val pageMode = if (translator == null) PageMode.SINGLE else if (showOriginal) PageMode.ORIGINAL else if (sideBySide) PageMode.BOTH else PageMode.SINGLE
     // Read aloud (R): the reader follows the page being read.
@@ -360,6 +361,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                     }
                     e.key == Key.R -> reading = !reading
                     e.key == Key.P -> Rawi.settings.panelByPanel.set(!panelByPanel)
+                    e.key == Key.B -> Rawi.settings.bookTurn.set(!book)
                     e.key == Key.A -> autoScroll = !autoScroll
                     e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd -> changeSpeed(1)
                     e.key == Key.Minus || e.key == Key.NumPadSubtract -> changeSpeed(-1)
@@ -395,6 +397,7 @@ fun ReaderScreen(screen: Screen.Reader) {
                 zoom = pageSize,
                 rtl = mode == ReadingMode.PAGED_RTL,
                 panelByPanel = panelByPanel && pageMode != PageMode.BOTH,
+                book = book,
                 onPanel = { panelLabel = it },
                 onPage = { current = it },
                 onPastEnd = {
@@ -558,6 +561,12 @@ private fun ModeMenu() {
                 leadingIcon = { Checkbox(panels, null) },
                 onClick = { Rawi.settings.panelByPanel.set(!panels) },
             )
+            val book by Rawi.settings.bookTurn.state.collectAsState()
+            DropdownMenuItem(
+                text = { Text("Turn pages like a book (B)") },
+                leadingIcon = { Checkbox(book, null) },
+                onClick = { Rawi.settings.bookTurn.set(!book) },
+            )
         }
     }
 }
@@ -684,6 +693,7 @@ private fun PagedReader(
     zoom: Float,
     rtl: Boolean,
     panelByPanel: Boolean,
+    book: Boolean,
     onPanel: (String?) -> Unit,
     onPage: (Int) -> Unit,
     onPastEnd: () -> Unit,
@@ -733,70 +743,80 @@ private fun PagedReader(
         },
         contentAlignment = Alignment.Center,
     ) {
-        val states = if (view == PageMode.BOTH) {
-            listOf(rememberPage(loader, translator, page, original = true), rememberPage(loader, translator, page, original = false))
-        } else {
-            listOf(rememberPage(loader, translator, page, original = view == PageMode.ORIGINAL))
-        }
-        // A zoomed page is dragged to see its edges; the pan resets on each page and size.
-        var pan by remember(page, zoom) { mutableStateOf(Offset.Zero) }
-        val maxX = constraints.maxWidth * (zoom - 1).coerceAtLeast(0f) / 2
-        val maxY = constraints.maxHeight * (zoom - 1).coerceAtLeast(0f) / 2
-        val waiting = states.firstOrNull { it.full == null }
-        val image = states.singleOrNull()?.full
-        if (panelByPanel && image != null && page !in found) {
-            LaunchedEffect(image) {
-                found[page] = withContext(Dispatchers.Default) {
-                    val bitmap = image.asSkiaBitmap()
-                    Panels.find(bitmap.width, bitmap.height, rtl) { x, y -> bitmap.getColor(x, y) }
+        // Book turns keep the page that turns away on screen for a moment, shown whole.
+        PageTurn(page, book, rtl, Modifier.fillMaxSize()) { p, turn ->
+            val here = p == page
+            val states = if (view == PageMode.BOTH) {
+                listOf(rememberPage(loader, translator, p, original = true), rememberPage(loader, translator, p, original = false))
+            } else {
+                listOf(rememberPage(loader, translator, p, original = view == PageMode.ORIGINAL))
+            }
+            // A zoomed page is dragged to see its edges; the pan resets on each page and size.
+            var pan by remember(p, zoom) { mutableStateOf(Offset.Zero) }
+            val maxX = constraints.maxWidth * (zoom - 1).coerceAtLeast(0f) / 2
+            val maxY = constraints.maxHeight * (zoom - 1).coerceAtLeast(0f) / 2
+            val waiting = states.firstOrNull { it.full == null }
+            val image = states.singleOrNull()?.full
+            if (here && panelByPanel && image != null && p !in found) {
+                LaunchedEffect(image) {
+                    found[p] = withContext(Dispatchers.Default) {
+                        val bitmap = image.asSkiaBitmap()
+                        Panels.find(bitmap.width, bitmap.height, rtl) { x, y -> bitmap.getColor(x, y) }
+                    }
                 }
             }
-        }
-        // The shown panel, as large as fits, for the page drawn fitted in the middle of the view.
-        val panelZoom = if (shown >= 0 && image != null) {
-            val viewW = constraints.maxWidth.toFloat()
-            val viewH = constraints.maxHeight.toFloat()
-            val fit = minOf(viewW / image.width, viewH / image.height)
-            val w = image.width * fit
-            val h = image.height * fit
-            Panels.zoom(panels[shown], (viewW - w) / 2, (viewH - h) / 2, w, h, viewW, viewH)
-        } else {
-            null
-        }
-        val panelScale by animateFloatAsState(panelZoom?.scale ?: 1f)
-        val panelX by animateFloatAsState(panelZoom?.x ?: 0f)
-        val panelY by animateFloatAsState(panelZoom?.y ?: 0f)
-        if (waiting == null) {
-            Row(
-                Modifier.fillMaxSize()
-                    .pointerInput(page, zoom) {
+            // The shown panel, as large as fits, for the page drawn fitted in the middle of the view.
+            val panelZoom = if (here && shown >= 0 && image != null) {
+                val viewW = constraints.maxWidth.toFloat()
+                val viewH = constraints.maxHeight.toFloat()
+                val fit = minOf(viewW / image.width, viewH / image.height)
+                val w = image.width * fit
+                val h = image.height * fit
+                Panels.zoom(panels[shown], (viewW - w) / 2, (viewH - h) / 2, w, h, viewW, viewH)
+            } else {
+                null
+            }
+            val panelScale by animateFloatAsState(panelZoom?.scale ?: 1f)
+            val panelX by animateFloatAsState(panelZoom?.x ?: 0f)
+            val panelY by animateFloatAsState(panelZoom?.y ?: 0f)
+            if (waiting == null) {
+                // The box that turns is the size of the drawn page, so a book turn pivots on the page's own edge.
+                val ratio = states.sumOf { it.full!!.width } / states.maxOf { it.full!!.height }.toFloat()
+                Box(
+                    Modifier.fillMaxSize().pointerInput(p, zoom) {
                         detectDragGestures { change, drag ->
                             change.consume()
                             pan = Offset((pan.x + drag.x).coerceIn(-maxX, maxX), (pan.y + drag.y).coerceIn(-maxY, maxY))
                         }
-                    }
-                    .graphicsLayer {
-                        if (panelZoom != null) {
-                            scaleX = panelScale
-                            scaleY = panelScale
-                            translationX = panelX
-                            translationY = panelY
-                        } else {
-                            scaleX = zoom
-                            scaleY = zoom
-                            translationX = pan.x
-                            translationY = pan.y
-                        }
                     },
-            ) {
-                val sharpen by Rawi.settings.sharpen.state.collectAsState()
-                states.forEach {
-                    val image = it.full!!
-                    Image(image, null, Modifier.weight(1f).fillMaxHeight().sharpen(image.width, image.height, sharpen.amount), contentScale = ContentScale.Fit)
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        turn.aspectRatio(ratio)
+                            .graphicsLayer {
+                                if (panelZoom != null || panelScale != 1f) {
+                                    scaleX = panelScale
+                                    scaleY = panelScale
+                                    translationX = panelX
+                                    translationY = panelY
+                                } else {
+                                    scaleX = zoom
+                                    scaleY = zoom
+                                    translationX = pan.x
+                                    translationY = pan.y
+                                }
+                            },
+                    ) {
+                        val sharpen by Rawi.settings.sharpen.state.collectAsState()
+                        states.forEach {
+                            val image = it.full!!
+                            Image(image, null, Modifier.weight(1f).fillMaxHeight().sharpen(image.width, image.height, sharpen.amount), contentScale = ContentScale.Fit)
+                        }
+                    }
                 }
+            } else {
+                PagePlaceholder(waiting, turn.fillMaxSize())
             }
-        } else {
-            PagePlaceholder(waiting, Modifier.fillMaxSize())
         }
     }
 }

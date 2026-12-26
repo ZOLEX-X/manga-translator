@@ -7,7 +7,11 @@ import com.sun.jna.Pointer
 import com.sun.jna.WString
 import io.github.zolexx.rawi.desktop.rawiHome
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.tan
 
 /**
  * Reads text with Tesseract (Apache-2.0), called through JNA. On Windows its DLLs and language data
@@ -105,25 +109,139 @@ object Ocr {
             val h = (block.cropHeight * scale).roundToInt()
             val pixels = if (scale == 1f) block.pixels else resize(block.pixels, block.cropWidth, block.cropHeight, w, h)
             val handle = engine(language)
-            lib.TessBaseAPISetPageSegMode(handle, mode)
-            lib.TessBaseAPISetImage(handle, pixels, w, h, 1, w)
-            lib.TessBaseAPISetSourceResolution(handle, 300)
-            try {
-                if (lib.TessBaseAPIRecognize(handle, null) != 0) return@mapNotNull null
-                val raw = lib.TessBaseAPIGetUTF8Text(handle) ?: return@mapNotNull null
-                val text = try { raw.getString(0, "UTF-8") } finally { lib.TessDeleteText(raw) }
-                val confidence = lib.TessBaseAPIMeanTextConf(handle) / 100f
-                // Spaces Tesseract puts between Japanese or Chinese characters are dropped.
-                val clean = BubbleGrouper.joinText(text.split(whitespace))
-                // A lone letter, or a run of dashes ("ーーー"), is usually art read as text.
-                if (clean.count { it.isLetter() && it !in STROKES } < 2) return@mapNotNull null
-                // Light strokes on dark art (hair, sparkles) read as junk far more often, so light text must read cleanly.
-                val letterShare = clean.count(Char::isLetter).toFloat() / clean.count { !it.isWhitespace() }
-                if (block.light && (confidence < LIGHT_MIN_CONFIDENCE || letterShare < 0.7f)) null else OcrLine(clean, block.box, confidence)
-            } finally {
-                lib.TessBaseAPIClear(handle)
+            var best = recognize(handle, mode, pixels, w, h)
+            // Lettering in an unusual style reads poorly: try it as white letters in dark outlines, and straightened.
+            if (!vertical && (best == null || best.second < RETRY_BELOW)) {
+                for (variant in listOfNotNull(outlinedLetters(pixels, w, h), straightened(pixels, w, h))) {
+                    // Art read this way can come out as words, so a second reading must be a clear one.
+                    val again = recognize(handle, mode, variant, w, h)?.takeIf { it.second >= RETRY_ACCEPT } ?: continue
+                    if (best == null || again.second > best.second) best = again
+                }
+            }
+            val (text, confidence) = best ?: return@mapNotNull null
+            // Spaces Tesseract puts between Japanese or Chinese characters are dropped.
+            val clean = BubbleGrouper.joinText(text.split(whitespace))
+            // A lone letter, or a run of dashes ("ーーー"), is usually art read as text.
+            if (clean.count { it.isLetter() && it !in STROKES } < 2) return@mapNotNull null
+            // Light strokes on dark art (hair, sparkles) read as junk far more often, so light text must read cleanly.
+            val letterShare = clean.count(Char::isLetter).toFloat() / clean.count { !it.isWhitespace() }
+            if (block.light && (confidence < LIGHT_MIN_CONFIDENCE || letterShare < 0.7f)) null else OcrLine(clean, block.box, confidence)
+        }
+
+    /** Tesseract's text and mean confidence (0 to 1) for a grayscale image, or null when it reads nothing. */
+    private fun recognize(handle: Pointer, mode: Int, pixels: ByteArray, w: Int, h: Int): Pair<String, Float>? {
+        lib.TessBaseAPISetPageSegMode(handle, mode)
+        lib.TessBaseAPISetImage(handle, pixels, w, h, 1, w)
+        lib.TessBaseAPISetSourceResolution(handle, 300)
+        try {
+            if (lib.TessBaseAPIRecognize(handle, null) != 0) return null
+            val raw = lib.TessBaseAPIGetUTF8Text(handle) ?: return null
+            val text = try { raw.getString(0, "UTF-8") } finally { lib.TessDeleteText(raw) }
+            return text to lib.TessBaseAPIMeanTextConf(handle) / 100f
+        } finally {
+            lib.TessBaseAPIClear(handle)
+        }
+    }
+
+    /**
+     * Shouted lines and captions are often white letters with a thick black outline, which Tesseract
+     * reads as one dark smear. Going in from the edge: the light background, the outlines, then the
+     * letters' insides; those turn black on white (the holes of letters like O lie one step deeper).
+     * Null when there is nothing outlined.
+     */
+    internal fun outlinedLetters(pixels: ByteArray, w: Int, h: Int): ByteArray? {
+        val light = BooleanArray(w * h) { (pixels[it].toInt() and 0xff) >= 128 }
+        val depth = IntArray(w * h) { -1 }
+        var wave = ArrayDeque<Int>()
+        var next = ArrayDeque<Int>()
+        for (x in 0 until w) for (y in listOf(0, h - 1)) seed(y * w + x, light, depth, wave, next)
+        for (y in 0 until h) for (x in listOf(0, w - 1)) seed(y * w + x, light, depth, wave, next)
+        var level = 0
+        while (level <= 2 && (wave.isNotEmpty() || next.isNotEmpty())) {
+            while (wave.isNotEmpty()) {
+                val p = wave.removeFirst()
+                val x = p % w
+                for (q in intArrayOf(p - w, p + w, if (x > 0) p - 1 else -1, if (x < w - 1) p + 1 else -1)) {
+                    if (q < 0 || q >= w * h || depth[q] >= 0) continue
+                    if (light[q] == light[p]) {
+                        depth[q] = level
+                        wave.addLast(q)
+                    } else {
+                        depth[q] = level + 1
+                        next.addLast(q)
+                    }
+                }
+            }
+            wave = next
+            next = ArrayDeque()
+            level++
+        }
+        val inside = depth.count { it == 2 }
+        if (inside < w * h / 100) return null
+        return ByteArray(w * h) { if (depth[it] == 2 && light[it]) 0 else -1 }
+    }
+
+    /** Starts the walk in from the edge: light edge pixels are the background, dark ones already an outline. */
+    private fun seed(p: Int, light: BooleanArray, depth: IntArray, wave: ArrayDeque<Int>, next: ArrayDeque<Int>) {
+        if (depth[p] >= 0) return
+        if (light[p]) {
+            depth[p] = 0
+            wave.addLast(p)
+        } else {
+            depth[p] = 1
+            next.addLast(p)
+        }
+    }
+
+    /**
+     * The block turned level when its text runs at a slant (tilted bubbles), or null when it is level.
+     * The slant is the one whose rows of dark pixels stack up most sharply.
+     */
+    internal fun straightened(pixels: ByteArray, w: Int, h: Int): ByteArray? {
+        val angle = slant(pixels, w, h)
+        if (abs(angle) < 3) return null
+        return rotate(pixels, w, h, -angle.toDouble())
+    }
+
+    /** The text's slant in whole degrees, from -25 to 25: positive when lines rise to the right. */
+    internal fun slant(pixels: ByteArray, w: Int, h: Int): Int {
+        val dark = ArrayList<Int>()
+        for (y in 0 until h) for (x in 0 until w) if ((pixels[y * w + x].toInt() and 0xff) < 100) dark += y * w + x
+        if (dark.size < 50) return 0
+        var bestAngle = 0
+        var bestScore = -1.0
+        for (angle in -25..25) {
+            val t = tan(Math.toRadians(angle.toDouble()))
+            val rows = IntArray(h + w)
+            val shift = if (t < 0) 0.0 else t * w
+            for (p in dark) {
+                val row = ((p / w) + (p % w) * t - shift + w).roundToInt().coerceIn(0, rows.lastIndex)
+                rows[row]++
+            }
+            val score = rows.sumOf { it.toDouble() * it }
+            if (score > bestScore) {
+                bestScore = score
+                bestAngle = angle
             }
         }
+        return bestAngle
+    }
+
+    /** Turns a grayscale image by [degrees] (counterclockwise) about its middle, filling with white. */
+    private fun rotate(src: ByteArray, w: Int, h: Int, degrees: Double): ByteArray {
+        val r = Math.toRadians(degrees)
+        val c = cos(r)
+        val s = sin(r)
+        val cx = w / 2.0
+        val cy = h / 2.0
+        return ByteArray(w * h) { i ->
+            val x = i % w - cx
+            val y = i / w - cy
+            val sx = (x * c - y * s + cx).roundToInt()
+            val sy = (x * s + y * c + cy).roundToInt()
+            if (sx in 0 until w && sy in 0 until h) src[sy * w + sx] else -1
+        }
+    }
 
     /** Bilinear resize of a grayscale image. */
     private fun resize(src: ByteArray, sw: Int, sh: Int, dw: Int, dh: Int): ByteArray {
@@ -152,6 +270,8 @@ object Ocr {
     private const val STROKES = "ー〜～一丨ノ"
     private const val TARGET_GLYPH = 36f
     private const val LIGHT_MIN_CONFIDENCE = 0.65f
+    private const val RETRY_BELOW = 0.7f
+    private const val RETRY_ACCEPT = 0.6f
     private const val PSM_BLOCK = 6
     private const val PSM_VERTICAL = 5
 

@@ -37,6 +37,10 @@ class BubbleGrouperTest {
         BubbleGrouper.usable(OcrLine("You've grown", Box(0f, 0f, 200f, 20f), angle = 35f)) shouldBe false
         BubbleGrouper.usable(OcrLine("zzkt", Box(0f, 0f, 200f, 20f), confidence = 0.2f)) shouldBe false
         BubbleGrouper.usable(OcrLine("!?", Box(0f, 0f, 30f, 20f))) shouldBe false
+        // Inside a plain bubble the same lines are dialogue in unusual lettering, so they stay.
+        BubbleGrouper.usable(OcrLine("You've grown", Box(0f, 0f, 200f, 20f), angle = 35f), plain = true) shouldBe true
+        BubbleGrouper.usable(OcrLine("Come back", Box(0f, 0f, 200f, 20f), confidence = 0.3f), plain = true) shouldBe true
+        BubbleGrouper.usable(OcrLine("!?", Box(0f, 0f, 30f, 20f)), plain = true) shouldBe false
     }
 
     @Test
@@ -75,5 +79,35 @@ class BubbleGrouperTest {
         listOf("IMPOSSIBLE", "RYOUTA!?", "WHAT WERE MY TEN YEARS FOR", "Yes.").forEach {
             BubbleGrouper.looksLikeSoundEffect(it) shouldBe false
         }
+    }
+
+    @Test
+    fun `a translation spreads towards the bubble's outline, past a letter's tail`() {
+        // A white oval bubble 400 x 200 on grey art, its text in the middle, with an italic tail poking out on the left.
+        val text = Box(150f, 120f, 250f, 160f)
+        val pixel = { x: Int, y: Int ->
+            val dx = (x - 200) / 200.0
+            val dy = (y - 140) / 100.0
+            when {
+                x !in 0 until 400 || y !in 0 until 280 -> null
+                x in 146..149 && y in 125..155 -> 0x000000
+                dx * dx + dy * dy <= 1 -> 0xFFFFFF
+                else -> 0x808080
+            }
+        }
+        val room = BubbleGrouper.roomInBubble(text, 0xFFFFFF, pixel)
+        (room.width > text.width * 1.5f) shouldBe true
+        (room.height > text.height * 1.3f) shouldBe true
+        // Its corners are still inside the oval.
+        val dx = (room.left - 200) / 200.0
+        val dy = (room.top - 140) / 100.0
+        (dx * dx + dy * dy <= 1) shouldBe true
+    }
+
+    @Test
+    fun `text that fills its bubble gets no more room`() {
+        val text = Box(10f, 10f, 90f, 30f)
+        val room = BubbleGrouper.roomInBubble(text, 0xFFFFFF) { x, y -> if (x in 8..92 && y in 8..32) 0xFFFFFF else 0x000000 }
+        room shouldBe text
     }
 }

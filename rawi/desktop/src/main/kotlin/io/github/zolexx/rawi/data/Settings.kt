@@ -145,6 +145,8 @@ class Settings(context: Context) {
     val sharpen = enum("sharpen", Sharpen.OFF)
     /** Page modes only: steps through the panels of each page, zoomed in, before turning the page. */
     val panelByPanel = bool("panel_by_panel", false)
+    /** Page modes: pages turn like a book's instead of sliding. */
+    val bookTurn = bool("book_turn", false)
     val aiProvider = enum("ai_provider", AiProvider.GEMINI)
     val aiModel = string("ai_model", "")
     val aiUrl = string("ai_url", "")

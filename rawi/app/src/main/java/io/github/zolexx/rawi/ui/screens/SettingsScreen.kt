@@ -106,7 +106,7 @@ import io.github.zolexx.rawi.ui.theme.scheme
 /** The pages of Settings, listed on its first page. */
 private enum class Section(val title: String, val summary: String) {
     LOOK("Appearance", "Theme, colors, text size"),
-    READER("Reader", "Reading mode, page turning, sharpening, panel by panel, comparing, screen"),
+    READER("Reader", "Reading mode, book page turns, sharpening, panel by panel, comparing, screen"),
     TRANSLATION("Translation", "Languages, translator, sound effects, AI"),
     READ_ALOUD("Read aloud", "Voice speed, going on to the next page"),
     DOWNLOADS("Downloads and updates", "Saved chapters, checks for new chapters"),
@@ -245,6 +245,12 @@ private fun LazyListScope.readerRows() {
                 "Pages without clear borders between panels show whole.",
             panels,
         ) { s.panelByPanel.set(it) }
+    }
+    item {
+        val book by s.bookTurn.state.collectAsState()
+        SwitchRow("Turn pages like a book", "Page modes: the page turns over about its spine as you swipe, instead of sliding.", book) {
+            s.bookTurn.set(it)
+        }
     }
     item {
         val volume by s.volumeKeys.state.collectAsState()

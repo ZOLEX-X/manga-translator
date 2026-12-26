@@ -88,11 +88,51 @@ object BubbleGrouper {
     /**
      * Whether OCR's line is worth translating. Sound effects are drawn tilted and stylized, so OCR
      * reads them tilted or with low confidence; lines with no letters need no translation.
+     * On a [plain] background (inside a speech bubble) a line is dialogue, however unusual its lettering
+     * or tilt, so it only has to be readable at all.
      */
-    fun usable(line: OcrLine): Boolean =
+    fun usable(line: OcrLine, plain: Boolean = false): Boolean =
         line.text.any(Char::isLetter) &&
-            (line.confidence <= 0f || line.confidence >= MIN_CONFIDENCE) &&
-            (line.isVertical || abs(line.angle) <= MAX_ANGLE)
+            (line.confidence <= 0f || line.confidence >= if (plain) MIN_CONFIDENCE_PLAIN else MIN_CONFIDENCE) &&
+            (line.isVertical || abs(line.angle) <= if (plain) MAX_ANGLE_PLAIN else MAX_ANGLE)
+
+    /**
+     * The space a translation may use: [area] grown towards the bubble's outline, so a short line in a
+     * big bubble isn't drawn tiny. Scans out from the middle while the bubble's [fill] color goes on, then
+     * keeps the box that fits inside an oval that size, since bubbles are round. [pixel] gives a page pixel as 0xRRGGBB, null off the page.
+     * The scan starts a little outside [area], so a letter's tail (italics, accents) poking out doesn't stop it.
+     */
+    fun roomInBubble(area: Box, fill: Int, pixel: (x: Int, y: Int) -> Int?): Box {
+        fun same(x: Int, y: Int): Boolean {
+            val c = pixel(x, y) ?: return false
+            return abs((c shr 16 and 0xff) - (fill shr 16 and 0xff)) + abs((c shr 8 and 0xff) - (fill shr 8 and 0xff)) +
+                abs((c and 0xff) - (fill and 0xff)) < 60
+        }
+        val cx = area.centerX.toInt()
+        val cy = area.centerY.toInt()
+        val margin = (min(area.width, area.height) * 0.15f).toInt().coerceIn(2, 8)
+        fun reach(from: Int, step: Int, limit: Int, at: (Int) -> Boolean): Int {
+            if (limit <= margin) return 0
+            var d = margin
+            while (d < limit && at(from + step * (d + 1))) d++
+            return if (d == margin && !at(from + step * (margin + 1))) 0 else d
+        }
+        // The middle of three rows (and columns): one blocked by a letter or leaking out through the bubble's tail doesn't count.
+        fun across(from: Int, step: Int, limit: Int, rows: List<Int>) = rows.map { y -> reach(from, step, limit) { same(it, y) } }.sorted()[1]
+        fun along(from: Int, step: Int, limit: Int, cols: List<Int>) = cols.map { x -> reach(from, step, limit) { same(x, it) } }.sorted()[1]
+        val rows = listOf(cy, (area.top + area.height * 0.3f).toInt(), (area.top + area.height * 0.7f).toInt())
+        val cols = listOf(cx, (area.left + area.width * 0.3f).toInt(), (area.left + area.width * 0.7f).toInt())
+        val maxGrowX = area.width.toInt()
+        val maxGrowY = area.height.toInt() * 2
+        val left = across(area.left.toInt(), -1, maxGrowX, rows)
+        val right = across(area.right.toInt(), 1, maxGrowX, rows)
+        val up = along(area.top.toInt(), -1, maxGrowY, cols)
+        val down = along(area.bottom.toInt(), 1, maxGrowY, cols)
+        // The largest box inside an oval reaching that far from the middle has 0.7 of its half-widths; never less than the text had.
+        val halfW = max(area.width / 2, (area.width / 2 + min(left, right)) * 0.7f - 2)
+        val halfH = max(area.height / 2, (area.height / 2 + min(up, down)) * 0.7f - 2)
+        return Box(area.centerX - halfW, area.centerY - halfH, area.centerX + halfW, area.centerY + halfH)
+    }
 
     /**
      * A guess that text drawn over art is a sound effect ("WHOOSH", "BAM", "ドドド"): one short word
@@ -110,6 +150,8 @@ object BubbleGrouper {
 
     private const val MIN_CONFIDENCE = 0.4f
     private const val MAX_ANGLE = 15f
+    private const val MIN_CONFIDENCE_PLAIN = 0.3f
+    private const val MAX_ANGLE_PLAIN = 40f
 
     private val cjk = Regex("[\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef]")
     private val hangul = Regex("[\\uac00-\\ud7af]")

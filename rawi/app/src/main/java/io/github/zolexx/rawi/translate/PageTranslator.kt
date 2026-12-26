@@ -100,7 +100,7 @@ class PageResult(val image: ByteArray?, val note: String? = null, val lines: Lis
  */
 object PageTranslator {
 
-    const val VERSION = 2
+    const val VERSION = 3
     private const val TAG = "PageTranslator"
 
     // A webtoon strip is read in slices, so OCR sees text at a readable size.
@@ -123,9 +123,9 @@ object PageTranslator {
         val bitmap = cpu.withLock { decode(page) } ?: return PageResult(null)
         try {
             val bubbles = cpu.withLock {
-                BubbleGrouper.group(recognize(bitmap, config.source.script).filter(BubbleGrouper::usable))
+                BubbleGrouper.group(recognize(bitmap, config.source.script).filter { BubbleGrouper.usable(it, plain = isPlain(bitmap, it.box)) })
                     // Text over artwork or screentone still gets translated, drawn in a caption box.
-                    .onEach { it.flat = sampleBackground(bitmap, it.box).second >= MIN_FLAT_SHARE }
+                    .onEach { it.flat = isPlain(bitmap, it.box) }
                     .filterNot { !config.sfx && !it.flat && BubbleGrouper.looksLikeSoundEffect(it.text) }
             }
             if (bubbles.isEmpty()) return PageResult(null)
@@ -310,7 +310,14 @@ object PageTranslator {
             val cover = bubble.box.inflate(if (bubble.flat) 4f else 8f)
             val radius = if (bubble.flat) 6f else 14f
             canvas.drawRoundRect(RectF(cover.left, cover.top, cover.right, cover.bottom), radius, radius, fill)
-            val area = textArea(bubble)
+            // In a bubble the translation may spread towards its outline, so a short line isn't drawn tiny.
+            val area = if (bubble.flat) {
+                BubbleGrouper.roomInBubble(textArea(bubble), background) { x, y ->
+                    if (x in 0 until bitmap.width && y in 0 until bitmap.height) bitmap.getPixel(x, y) else null
+                }
+            } else {
+                textArea(bubble)
+            }
             val ink = if (ColorUtils.calculateLuminance(background) > 0.45) Color.BLACK else Color.WHITE
             val layout = fitText(bubble.translation, area.width.toInt(), area.height, rtl, ink, font)
             canvas.save()
@@ -358,6 +365,9 @@ object PageTranslator {
     }
 
     /** Most common color on the ring just outside the box (usually the bubble fill), and its share. */
+    /** Text on a plain bubble or box, not over art. */
+    private fun isPlain(bitmap: Bitmap, box: Box) = sampleBackground(bitmap, box).second >= MIN_FLAT_SHARE
+
     private fun sampleBackground(bitmap: Bitmap, box: Box): Pair<Int, Float> {
         val ring = box.inflate(3f)
         val counts = HashMap<Int, Int>()
