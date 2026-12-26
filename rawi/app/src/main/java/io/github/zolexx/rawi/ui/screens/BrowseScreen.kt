@@ -125,7 +125,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editLanguagesChip(onC
 /** Picks the languages the language rows offer (Settings.barLangs). None picked offers them all. */
 @Composable
 private fun LanguageRowDialog(onDismiss: () -> Unit) {
-    val installed by Rawi.extensions.installed.collectAsState()
+    val installed = visibleExtensions()
     val repos by Rawi.extensions.repos.collectAsState()
     val languages = (installed.flatMap { ext -> ext.sources.map { it.lang } } + repos.flatMap { it.extensions }.map { it.lang })
         .filter { it !in MULTI }.distinct().sortedBy { languageName(it).lowercase() }
@@ -201,7 +201,7 @@ private fun LanguageChips(languages: List<String>, chosen: Set<String>) {
 @Composable
 private fun SourcesTab(openExtensions: () -> Unit) {
     val nav = LocalNav.current
-    val installed by Rawi.extensions.installed.collectAsState()
+    val installed = visibleExtensions()
     val loading by Rawi.extensions.loading.collectAsState()
     val langPref by Rawi.settings.sourceLangs.state.collectAsState()
     val chosen = chosenLanguages(langPref)
@@ -347,7 +347,7 @@ private fun ExtensionIcon(bitmap: androidx.compose.ui.graphics.ImageBitmap?, url
 @Composable
 private fun ExtensionsTab() {
     val scope = rememberCoroutineScope()
-    val installed by Rawi.extensions.installed.collectAsState()
+    val installed = visibleExtensions()
     val repos by Rawi.extensions.repos.collectAsState()
     val repoErrors by Rawi.extensions.repoErrors.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -363,8 +363,10 @@ private fun ExtensionsTab() {
     var refreshing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<InstalledExtension?>(null) }
 
+    val adult by Rawi.settings.adultSources.state.collectAsState()
     val installedByPkg = installed.associateBy { it.pkg }
     val available = repos.flatMap { it.extensions }
+        .filter { adult || !it.nsfw }
         .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
     val languages = available.map { it.lang }.distinct().sortedBy { if (it == "all") "" else it }
     // With no language chip tapped, the list shows the languages picked in the Sources tab.
@@ -592,4 +594,12 @@ private fun AddRepoDialog(onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Installed extensions, leaving out 18+ and mixed ones unless those are turned on. */
+@Composable
+private fun visibleExtensions(): List<InstalledExtension> {
+    val all by Rawi.extensions.installed.collectAsState()
+    val adult by Rawi.settings.adultSources.state.collectAsState()
+    return if (adult) all else all.filterNot { it.nsfw }
 }

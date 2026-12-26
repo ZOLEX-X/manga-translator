@@ -32,3 +32,16 @@ fun titleMatch(title: String, query: String): Int {
         else -> 3
     }
 }
+
+/**
+ * Whether two titles look like the same series: the same once cleaned up, or one is the other
+ * plus more words ("Solo Leveling" and "Solo Leveling: Ragnarok"), to ask before saving it twice.
+ */
+fun similarTitles(a: String, b: String): Boolean {
+    val x = normalizeTitle(a)
+    val y = normalizeTitle(b)
+    if (x.isEmpty() || y.isEmpty()) return false
+    if (x == y) return true
+    val (short, long) = if (x.length <= y.length) x to y else y to x
+    return short.length >= 4 && long.startsWith("$short ")
+}

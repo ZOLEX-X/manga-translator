@@ -150,6 +150,7 @@ fun MangaScreen(ref: MangaRef, resume: Boolean = false) {
     val read = Rawi.library.readChapters(ref)
     var chapterMenu by remember { mutableStateOf<Int?>(null) }
     var pickingLists by remember { mutableStateOf(false) }
+    var twins by remember { mutableStateOf<List<MangaRef>>(emptyList()) }
     var downloadMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     val oldestFirst by Rawi.settings.chapterOldestFirst.state.collectAsState()
@@ -248,9 +249,15 @@ fun MangaScreen(ref: MangaRef, resume: Boolean = false) {
                 item {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton({
-                            Rawi.library.toggle(current)
-                            // Adding asks which lists it goes in, as long as there are lists.
-                            if (!saved && Rawi.library.lists.isNotEmpty()) pickingLists = true
+                            // The same series already saved, maybe from another source: ask first.
+                            val similar = if (saved) emptyList() else Rawi.library.similar(current)
+                            if (similar.isNotEmpty()) {
+                                twins = similar
+                            } else {
+                                Rawi.library.toggle(current)
+                                // Adding asks which lists it goes in, as long as there are lists.
+                                if (!saved && Rawi.library.lists.isNotEmpty()) pickingLists = true
+                            }
                         }) {
                             Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -452,6 +459,25 @@ fun MangaScreen(ref: MangaRef, resume: Boolean = false) {
         }
     }
     if (pickingLists) ListPickerDialog(current) { pickingLists = false }
+    if (twins.isNotEmpty()) {
+        AlreadySavedDialog(
+            current, twins,
+            onAdd = {
+                Rawi.library.toggle(current)
+                twins = emptyList()
+                if (Rawi.library.lists.isNotEmpty()) pickingLists = true
+            },
+            onReplace = {
+                // The new one takes the old one's lists.
+                val lists = twins.flatMap { Rawi.library.listsOf(it) }.toSet()
+                twins.forEach { Rawi.library.toggle(it) }
+                Rawi.library.toggle(current)
+                if (lists.isNotEmpty()) Rawi.library.setLists(current, lists)
+                twins = emptyList()
+            },
+            onDismiss = { twins = emptyList() },
+        )
+    }
     if (tracking) TrackingDialog(current, chapters.orEmpty()) { tracking = false }
     if (editingNames) NamesDialog(ref.seriesId) { editingNames = false }
 }

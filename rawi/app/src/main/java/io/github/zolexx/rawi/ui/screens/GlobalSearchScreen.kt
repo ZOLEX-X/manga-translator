@@ -87,6 +87,8 @@ private class SourceResult(val source: Source, val pinned: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlobalSearchScreen(initial: String) {
+    // Redraws the "In library" marks after a series is saved or removed.
+    Rawi.library.state.collectAsState().value
     val nav = LocalNav.current
     var field by rememberScreen("field") { mutableStateOf(initial) }
     var query by rememberScreen("query") { mutableStateOf(initial) }
@@ -280,11 +282,11 @@ private fun SourceRow(result: SourceResult, query: String) {
             )
             else -> SideRow(contentPadding = PaddingValues(horizontal = 12.dp), spacing = 10.dp) {
                 items(mangas, key = { it.url }) { manga ->
+                    val ref = MangaRef(source.id, manga.url, manga.title, manga.thumbnail_url)
                     MangaCard(
                         manga.title, manga.thumbnail_url, source,
-                        modifier = Modifier.width(110.dp).clickable {
-                            nav.push(Screen.Manga(MangaRef(source.id, manga.url, manga.title, manga.thumbnail_url)))
-                        },
+                        modifier = Modifier.width(110.dp).clickable { nav.push(Screen.Manga(ref)) },
+                        badge = if (Rawi.library.isSaved(ref)) "In library" else null,
                     )
                 }
             }

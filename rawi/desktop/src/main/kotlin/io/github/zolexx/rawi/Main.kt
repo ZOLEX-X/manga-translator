@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -67,6 +68,7 @@ import io.github.zolexx.rawi.ui.rawiMarkImage
 import io.github.zolexx.rawi.ui.screens.BrowseScreen
 import io.github.zolexx.rawi.ui.screens.GlobalSearchScreen
 import io.github.zolexx.rawi.ui.screens.HistoryScreen
+import io.github.zolexx.rawi.ui.screens.UpdatesScreen
 import io.github.zolexx.rawi.ui.screens.SourceSettingsScreen
 import io.github.zolexx.rawi.ui.screens.LibraryScreen
 import io.github.zolexx.rawi.ui.screens.MangaScreen
@@ -158,7 +160,7 @@ private fun App(nav: Navigator) {
     }
 }
 
-private enum class Tab(val label: String) { LIBRARY("Library"), HISTORY("History"), BROWSE("Browse"), SETTINGS("Settings") }
+private enum class Tab(val label: String) { LIBRARY("Library"), UPDATES("Updates"), HISTORY("History"), BROWSE("Browse"), SETTINGS("Settings") }
 
 private var lastTab = 0
 
@@ -183,6 +185,7 @@ private fun HomeScreen() {
                         Icon(
                             when (t) {
                                 Tab.LIBRARY -> Icons.Default.Home
+                                Tab.UPDATES -> Icons.Default.Notifications
                                 Tab.BROWSE -> Icons.Default.Search
                                 Tab.HISTORY -> HistoryIcon
                                 Tab.SETTINGS -> Icons.Default.Settings
@@ -201,6 +204,7 @@ private fun HomeScreen() {
                     lastTab = tab
                 }
                 Tab.BROWSE -> BrowseScreen()
+                Tab.UPDATES -> UpdatesScreen()
                 Tab.HISTORY -> HistoryScreen()
                 Tab.SETTINGS -> SettingsScreen()
             }

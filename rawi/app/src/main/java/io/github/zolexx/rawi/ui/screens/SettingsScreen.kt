@@ -177,13 +177,16 @@ fun SettingsScreen() {
                 }
                 Section.TRACKING -> item { TrackingRows() }
                 Section.PRIVACY -> item { LockRows() }
-                Section.ABOUT -> item {
-                    ListItem(
-                        headlineContent = { Text("Rawi ${BuildConfig.VERSION_NAME}") },
-                        supportingContent = {
-                            Text("Open source manga, manhwa and manhua reader with AI translation. Works with Tachiyomi and Mihon extensions.")
-                        },
-                    )
+                Section.ABOUT -> {
+                    item {
+                        ListItem(
+                            headlineContent = { Text("Rawi ${BuildConfig.VERSION_NAME}") },
+                            supportingContent = {
+                                Text("Open source manga, manhwa and manhua reader with AI translation. Works with Tachiyomi and Mihon extensions.")
+                            },
+                        )
+                    }
+                    item { AdvancedRows() }
                 }
             }
         }

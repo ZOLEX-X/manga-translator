@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -22,6 +23,7 @@ import io.github.zolexx.rawi.ui.HistoryIcon
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     LIBRARY("Library", Icons.Default.Home),
+    UPDATES("Updates", Icons.Default.Notifications),
     HISTORY("History", HistoryIcon),
     BROWSE("Browse", Icons.Default.Search),
     SETTINGS("Settings", Icons.Default.Settings),
@@ -52,6 +54,7 @@ fun HomeScreen() {
         Box(Modifier.padding(bottom = padding.calculateBottomPadding())) {
             when (Tab.entries[tab]) {
                 Tab.LIBRARY -> LibraryScreen { tab = Tab.BROWSE.ordinal; lastTab = tab }
+                Tab.UPDATES -> UpdatesScreen()
                 Tab.HISTORY -> HistoryScreen()
                 Tab.BROWSE -> BrowseScreen()
                 Tab.SETTINGS -> SettingsScreen()

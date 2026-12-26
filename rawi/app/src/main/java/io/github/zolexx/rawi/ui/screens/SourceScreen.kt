@@ -67,6 +67,8 @@ private enum class Listing { POPULAR, LATEST, SEARCH }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourceScreen(sourceId: Long, initialQuery: String? = null) {
+    // Redraws the "In library" marks after a series is saved or removed.
+    Rawi.library.state.collectAsState().value
     val nav = LocalNav.current
     val source = Rawi.extensions.source(sourceId)
     if (source == null) {
@@ -182,11 +184,11 @@ fun SourceScreen(sourceId: Long, initialQuery: String? = null) {
                     }
                 }
                 itemsIndexed(items, key = { _, m -> m.url }) { _, manga ->
+                    val ref = MangaRef(source.id, manga.url, manga.title, manga.thumbnail_url)
                     MangaCard(
                         manga.title, manga.thumbnail_url, source,
-                        modifier = Modifier.clickable {
-                            nav.push(Screen.Manga(MangaRef(source.id, manga.url, manga.title, manga.thumbnail_url)))
-                        },
+                        modifier = Modifier.clickable { nav.push(Screen.Manga(ref)) },
+                        badge = if (Rawi.library.isSaved(ref)) "In library" else null,
                     )
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {

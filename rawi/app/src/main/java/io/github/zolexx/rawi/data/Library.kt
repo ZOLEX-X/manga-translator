@@ -54,26 +54,22 @@ internal data class LibraryData(
     /** When each series was last saved or removed, so a sync knows which came last. */
     val savedAt: Map<String, Long> = emptyMap(),
     val removedAt: Map<String, Long> = emptyMap(),
-    /** Sources removed for being 18+: their series are gone and never come back, not even from a sync. */
-    val blockedSources: Set<Long> = emptySet(),
+    /** Sources known to be 18+ or mixed, so their series stay out of sight while those sources are off. */
+    @kotlinx.serialization.SerialName("blockedSources")
+    val adultSources: Set<Long> = emptySet(),
+    /** New chapters found by library checks, newest first. */
+    val updates: List<ChapterUpdate> = emptyList(),
 )
 
-/** This library without any series from [LibraryData.blockedSources]. */
-internal fun LibraryData.withoutBlocked(): LibraryData {
-    if (blockedSources.isEmpty()) return this
-    fun ok(key: String) = key.substringBefore('|').toLongOrNull() !in blockedSources
-    return copy(
-        saved = saved.filter { it.sourceId !in blockedSources },
-        progress = progress.filterKeys(::ok),
-        readChapters = readChapters.filterKeys(::ok),
-        chapters = chapters.filterKeys(::ok),
-        seen = seen.filterKeys(::ok),
-        mangaLists = mangaLists.filterKeys(::ok),
-        tracks = tracks.filterKeys(::ok),
-        savedAt = savedAt.filterKeys(::ok),
-        removedAt = removedAt.filterKeys(::ok),
-    )
+/** A new chapter of a saved series, found when the library was checked. */
+@Serializable
+data class ChapterUpdate(val manga: MangaRef, val chapterUrl: String, val chapterName: String, val at: Long) {
+    val key: String get() = manga.key + "|" + chapterUrl
 }
+
+private const val MAX_UPDATES = 300
+
+private fun List<ChapterUpdate>.newestDistinct() = sortedByDescending { it.at }.distinctBy { it.key }.take(MAX_UPDATES)
 
 /**
  * Two devices' libraries made one: the latest save or removal of a series wins, the latest place
@@ -103,8 +99,9 @@ internal fun mergeLibraries(mine: LibraryData, other: LibraryData): LibraryData 
         tracks = merge(mine.tracks, other.tracks) { a, b -> b + a },
         savedAt = savedAt,
         removedAt = removedAt,
-        blockedSources = mine.blockedSources + other.blockedSources,
-    ).withoutBlocked()
+        adultSources = mine.adultSources + other.adultSources,
+        updates = (mine.updates + other.updates).newestDistinct(),
+    )
 }
 
 data class HistoryEntry(val manga: MangaRef, val progress: Progress)
@@ -153,6 +150,10 @@ class Library(context: Context) {
 
     fun isSaved(manga: MangaRef) = data.value.saved.any { it.key == manga.key }
 
+    /** Saved series that look like [manga] by title, from any source, leaving out [manga] itself and hidden ones. */
+    fun similar(manga: MangaRef): List<MangaRef> =
+        data.value.saved.filter { it.key != manga.key && !isHidden(it) && similarTitles(it.title, manga.title) }
+
     fun toggle(manga: MangaRef) = update { d ->
         val now = System.currentTimeMillis()
         if (d.saved.any { it.key == manga.key }) {
@@ -171,11 +172,22 @@ class Library(context: Context) {
         update { mergeLibraries(it, other) }
     }
 
-    /** Removes every series from these (18+) sources, now and in every later sync. */
-    fun blockSources(ids: Set<Long>) {
-        if (ids.isEmpty() || data.value.blockedSources.containsAll(ids)) return
-        update { it.copy(blockedSources = it.blockedSources + ids).withoutBlocked() }
+    /** Remembers these sources as 18+ or mixed, so their series hide while those sources are off. */
+    fun markAdult(ids: Set<Long>) {
+        if (ids.isEmpty() || data.value.adultSources.containsAll(ids)) return
+        update { it.copy(adultSources = it.adultSources + ids) }
     }
+
+    val updates: List<ChapterUpdate> get() = data.value.updates
+
+    /** Records new chapters ([url] to name, newest first) found in [manga]. */
+    fun addUpdates(manga: MangaRef, chapters: List<Pair<String, String>>) {
+        if (chapters.isEmpty()) return
+        val now = System.currentTimeMillis()
+        update { d -> d.copy(updates = (chapters.map { (url, name) -> ChapterUpdate(manga, url, name, now) } + d.updates).newestDistinct()) }
+    }
+
+    fun clearUpdates() = update { it.copy(updates = emptyList()) }
 
     fun progress(manga: MangaRef): Progress? = data.value.progress[manga.key]
 
@@ -212,8 +224,13 @@ class Library(context: Context) {
         update { it.copy(hiddenLists = if (hidden) it.hiddenLists + name else it.hiddenLists - name) }
 
     /** In a hidden list, and hidden lists aren't unlocked. */
+    /** Whether [manga] is out of sight: in a locked list, or from an 18+ source while those are off. */
     fun isHidden(manga: MangaRef): Boolean =
-        !showHidden.value && data.value.hiddenLists.isNotEmpty() && listsOf(manga).any { it in data.value.hiddenLists }
+        (!showHidden.value && data.value.hiddenLists.isNotEmpty() && listsOf(manga).any { it in data.value.hiddenLists }) ||
+            (manga.sourceId in data.value.adultSources && !Rawi.settings.adultSources.get())
+
+    /** When [manga] was added to the library, or null if that isn't known (added before Rawi 2.1). */
+    fun savedAt(manga: MangaRef): Long? = data.value.savedAt[manga.key]
 
     val stats: Map<String, DayStats> get() = data.value.stats
 
@@ -285,4 +302,21 @@ class Library(context: Context) {
                 saved = d.saved.sortedByDescending { it.key == manga.key },
             )
         }
+}
+
+/** How the library is ordered. */
+enum class LibrarySort(val label: String) {
+    ADDED("Recently added"),
+    TITLE("Title A to Z"),
+    LAST_READ("Last read"),
+    UPDATED("Latest new chapter"),
+    UNREAD("Most unread"),
+}
+
+/** Which saved series the library shows. */
+enum class LibraryFilter(val label: String) {
+    ALL("All series"),
+    UNREAD("With unread chapters"),
+    STARTED("Started"),
+    NOT_STARTED("Not started"),
 }

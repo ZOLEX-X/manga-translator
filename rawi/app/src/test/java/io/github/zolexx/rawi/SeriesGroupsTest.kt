@@ -2,6 +2,7 @@ package io.github.zolexx.rawi
 
 import io.github.zolexx.rawi.data.groupByTitle
 import io.github.zolexx.rawi.data.normalizeTitle
+import io.github.zolexx.rawi.data.similarTitles
 import io.github.zolexx.rawi.data.titleMatch
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -32,5 +33,15 @@ class SeriesGroupsTest {
         titleMatch("Solo Leveling: Ragnarok", "solo leveling") shouldBe 1
         titleMatch("The Leveling of Solo", "solo leveling") shouldBe 2
         titleMatch("Tower of God", "solo leveling") shouldBe 3
+    }
+
+    @Test
+    fun `similar titles`() {
+        similarTitles("Solo Leveling", "solo leveling!") shouldBe true
+        similarTitles("Solo Leveling", "Solo Leveling: Ragnarok") shouldBe true
+        similarTitles("One Piece (Official)", "One Piece") shouldBe true
+        similarTitles("Solo", "Solo Leveling") shouldBe true
+        similarTitles("One", "One Piece") shouldBe false
+        similarTitles("Tower of God", "God of Tower") shouldBe false
     }
 }

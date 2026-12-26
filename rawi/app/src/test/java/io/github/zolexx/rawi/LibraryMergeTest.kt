@@ -1,5 +1,6 @@
 package io.github.zolexx.rawi
 
+import io.github.zolexx.rawi.data.ChapterUpdate
 import io.github.zolexx.rawi.data.DayStats
 import io.github.zolexx.rawi.data.LibraryData
 import io.github.zolexx.rawi.data.MangaRef
@@ -47,19 +48,16 @@ class LibraryMergeTest {
     }
 
     @Test
-    fun `series from blocked sources never come back`() {
-        val adult = MangaRef(9, "/x", "X")
-        val phone = LibraryData(blockedSources = setOf(9L))
-        val pc = LibraryData(
-            saved = listOf(a, adult),
-            seen = mapOf(adult.key to adult),
-            progress = mapOf(adult.key to Progress("/c1", "Chapter 1", 0, at = 1)),
+    fun `18+ source marks and new chapters add up`() {
+        val phone = LibraryData(
+            adultSources = setOf(9L),
+            updates = listOf(ChapterUpdate(a, "/c2", "Chapter 2", at = 20), ChapterUpdate(a, "/c1", "Chapter 1", at = 10)),
         )
-        for (merged in listOf(mergeLibraries(phone, pc), mergeLibraries(pc, phone))) {
-            merged.saved shouldBe listOf(a)
-            merged.seen shouldBe emptyMap()
-            merged.progress shouldBe emptyMap()
-            merged.blockedSources shouldBe setOf(9L)
-        }
+        val pc = LibraryData(saved = listOf(a), updates = listOf(ChapterUpdate(b, "/x", "X 5", at = 15), ChapterUpdate(a, "/c1", "Chapter 1", at = 12)))
+        val merged = mergeLibraries(pc, phone)
+        merged.adultSources shouldBe setOf(9L)
+        merged.saved shouldBe listOf(a)
+        merged.updates.map { it.chapterUrl } shouldBe listOf("/c2", "/x", "/c1")
+        mergeLibraries(phone, merged).updates shouldBe merged.updates
     }
 }

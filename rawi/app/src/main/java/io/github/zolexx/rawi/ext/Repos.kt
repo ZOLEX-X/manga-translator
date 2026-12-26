@@ -76,7 +76,7 @@ object Repos {
                 signingKey = key,
             )
         }
-        return Repo(base, root.str("name") ?: base, key, exts.filterNot { it.nsfw })
+        return Repo(base, root.str("name") ?: base, key, exts)
     }
 
     internal fun parseLegacy(base: String, list: JsonArray, meta: JsonObject?): Repo {
@@ -99,7 +99,7 @@ object Repos {
                 signingKey = key,
             )
         }
-        return Repo(base, meta?.str("name") ?: base, key, exts.filterNot { it.nsfw })
+        return Repo(base, meta?.str("name") ?: base, key, exts)
     }
 
     private fun JsonObject.str(key: String) = this[key]?.jsonPrimitive?.contentOrNull

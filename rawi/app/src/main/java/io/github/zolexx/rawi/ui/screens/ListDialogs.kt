@@ -1,5 +1,7 @@
 package io.github.zolexx.rawi.ui.screens
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -147,5 +149,31 @@ private fun NewListField(onAdd: (String) -> Unit) {
         trailingIcon = { IconButton(::add, enabled = name.isNotBlank()) { Icon(Icons.Default.Add, "Add list") } },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { add() }),
+    )
+}
+
+/** Asks before saving [manga] when [twins], series with the same or a close name, are already in the library. */
+@Composable
+fun AlreadySavedDialog(manga: MangaRef, twins: List<MangaRef>, onAdd: () -> Unit, onReplace: () -> Unit, onDismiss: () -> Unit) {
+    fun from(m: MangaRef) = Rawi.extensions.source(m.sourceId)?.name ?: "a source that isn't installed"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Already in your library") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                twins.forEach { Text("“${it.title}” from ${from(it)}", fontWeight = FontWeight.SemiBold) }
+                Text(
+                    "Add “${manga.title}” from ${from(manga)} too, or replace " +
+                        (if (twins.size == 1) "it" else "them") + " with this one? Replacing keeps the lists.",
+                )
+            }
+        },
+        confirmButton = { TextButton(onAdd) { Text("Add anyway") } },
+        dismissButton = {
+            Row {
+                TextButton(onReplace) { Text("Replace", color = MaterialTheme.colorScheme.error) }
+                TextButton(onDismiss) { Text("Cancel") }
+            }
+        },
     )
 }

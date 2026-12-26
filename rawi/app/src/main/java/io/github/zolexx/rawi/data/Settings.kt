@@ -116,6 +116,11 @@ class Settings(context: Context) {
     /** Search across sources shows each series once, with every source that has it. */
     val searchMerged = bool("search_merged", true)
     val syncWhat = enum("sync_what", SyncWhat.EVERYTHING)
+    /** 18+ and mixed sources; off unless turned on deep in Settings > About, after a warning. */
+    val adultSources = bool("adult_sources", false)
+    val librarySort = enum("library_sort", LibrarySort.ADDED)
+    val libraryFilter = enum("library_filter", LibraryFilter.ALL)
+    val libraryPopular = bool("library_popular", true)
     /** Paired devices as JSON, with their sync tokens; kept out of backups. */
     val syncPeers = string("sync_peers", "")
     val sharpen = enum("sharpen", Sharpen.OFF)

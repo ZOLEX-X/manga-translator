@@ -99,7 +99,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.13"
+const val DESKTOP_VERSION = "0.14"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -192,6 +192,7 @@ fun SettingsScreen() {
                                 modifier = Modifier.clickable { runCatching { java.awt.Desktop.getDesktop().open(dataDir.apply { mkdirs() }) } },
                             )
                         }
+                        item { AdvancedRows() }
                     }
                 }
             }

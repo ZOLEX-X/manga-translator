@@ -1,5 +1,5 @@
 // Paths from https://github.com/google/material-design-icons ("history", "push_pin", "filter_list", "file_download", "download_done", "sync",
-// "palette", "import_contacts", "volume_up", "compare")
+// "palette", "import_contacts", "volume_up", "compare", "public")
 // Copyright Google LLC, Apache-2.0
 package io.github.zolexx.rawi.ui
 
@@ -96,5 +96,14 @@ val CompareIcon: ImageVector by lazy {
         "Compare",
         "M10,3H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h5v2h2V1h-2v2zM10,18H5l5,-6v6zM19,3h-5v2h5v13l-5,-6v9h5" +
             "c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2z",
+    )
+}
+
+val GlobeSearchIcon: ImageVector by lazy {
+    icon(
+        "GlobeSearch",
+        "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM11,19.93c-3.95,-0.49 -7,-3.85 -7,-7.93 0,-0.62 " +
+            "0.08,-1.21 0.21,-1.79L9,15v1c0,1.1 0.9,2 2,2v1.93zM17.9,17.39c-0.26,-0.81 -1,-1.39 -1.9,-1.39h-1v-3c0,-0.55 -0.45,-1 " +
+            "-1,-1L8,12v-2h2c0.55,0 1,-0.45 1,-1L11,7h2c1.1,0 2,-0.9 2,-2v-0.41c2.93,1.19 5,4.06 5,7.41 0,2.08 -0.8,3.97 -2.1,5.39z",
     )
 }

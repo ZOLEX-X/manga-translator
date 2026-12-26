@@ -24,6 +24,7 @@ suspend fun checkLibraryUpdates(pauseMs: Long = 1_000): List<SeriesNews> {
                 val fresh = chapters.filter { it.url !in known }
                 if (fresh.isNotEmpty()) {
                     news += SeriesNews(manga.title, fresh.map { it.name })
+                    library.addUpdates(manga, fresh.map { it.url to it.name })
                     if (Rawi.settings.autoDownload.get()) Rawi.downloads.enqueue(manga, fresh)
                 }
             }

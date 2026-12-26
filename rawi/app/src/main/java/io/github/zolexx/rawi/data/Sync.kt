@@ -359,7 +359,8 @@ object Sync {
             if (missing.isEmpty() && !refresh) return@withLock
             _installing.value = "Getting ${missing.size} source(s) from $from…"
             if (refresh || Rawi.extensions.repos.value.isEmpty()) runCatching { Rawi.extensions.refreshRepos() }
-            val available = Rawi.extensions.repos.value.flatMap { it.extensions }
+            val adult = Rawi.settings.adultSources.get()
+            val available = Rawi.extensions.repos.value.flatMap { it.extensions }.filter { adult || !it.nsfw }
             var done = 0
             var notListed = 0
             val failed = mutableListOf<String>()
