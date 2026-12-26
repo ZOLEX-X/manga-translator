@@ -45,6 +45,16 @@ Get the newest version from the [Releases page](https://github.com/ZOLEX-X/manga
 Rawi comes with no comics. Like other Tachiyomi-style readers, you add an extension repository in
 Rawi and install the sources you want from it.
 
+## 18+ and mixed sources
+
+> [!WARNING]
+> Some sources show sexual, violent or other adult content. They are made by other people, not by
+> Rawi, and Rawi doesn't check what they show. They are off until you turn them on in
+> **Settings > About > Advanced**, and only for people 18 or older.
+>
+> **You alone are responsible for what you open, read or watch with them, and for following the law
+> where you live. Rawi and its developer take no responsibility for it.**
+
 ## What it does
 
 - **Works with Tachiyomi / Mihon extensions** (extension API 1.6), on Android and on Windows.
