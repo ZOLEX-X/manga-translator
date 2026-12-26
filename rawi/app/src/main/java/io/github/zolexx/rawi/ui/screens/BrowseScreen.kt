@@ -1,11 +1,9 @@
 package io.github.zolexx.rawi.ui.screens
 
-import kotlinx.coroutines.Dispatchers
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.combinedClickable
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -45,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,23 +57,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.zolexx.rawi.Rawi
 import io.github.zolexx.rawi.ext.InstalledExtension
 import io.github.zolexx.rawi.ext.RepoExtension
+import io.github.zolexx.rawi.ext.SourceKind
 import io.github.zolexx.rawi.ui.LocalNav
 import io.github.zolexx.rawi.ui.Message
 import io.github.zolexx.rawi.ui.PinIcon
 import io.github.zolexx.rawi.ui.PinOutlineIcon
 import io.github.zolexx.rawi.ui.Screen
-import io.github.zolexx.rawi.ui.languageName
-import kotlinx.coroutines.launch
 import io.github.zolexx.rawi.ui.ScrollBox
-import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.zolexx.rawi.ui.SideRow
+import io.github.zolexx.rawi.ui.languageName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 private var lastBrowseTab = 0
 
@@ -202,6 +207,7 @@ private fun LanguageChips(languages: List<String>, chosen: Set<String>) {
 private fun SourcesTab(openExtensions: () -> Unit) {
     val nav = LocalNav.current
     val installed = visibleExtensions()
+    val updates = pendingUpdates(installed)
     val loading by Rawi.extensions.loading.collectAsState()
     val langPref by Rawi.settings.sourceLangs.state.collectAsState()
     val chosen = chosenLanguages(langPref)
@@ -240,13 +246,15 @@ private fun SourcesTab(openExtensions: () -> Unit) {
                 )
             }
             item { LanguageChips(languages, chosen) }
+            kindChips()
+            updateAllBar(updates)
             if (pinnedSources.isNotEmpty()) {
                 item(key = "h-pinned") { SectionTitle("Pinned") }
                 pinnedSources.forEach { (ext, source) ->
                     item(key = "pin-${source.id}") {
                         ListItem(
                             headlineContent = { Text(source.name) },
-                            supportingContent = { Text(languageName(source.lang)) },
+                            supportingContent = { Text(listOfNotNull(languageName(source.lang), kindTag(ext.nsfw, ext.name)).joinToString(" · ")) },
                             leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
                             trailingContent = {
                                 IconButton({ togglePin(source.id, pinned) }) {
@@ -266,8 +274,10 @@ private fun SourcesTab(openExtensions: () -> Unit) {
                     item(key = "h-$lang") { SectionTitle(lang) }
                 }
                 item(key = source.id) {
+                    val label = kindTag(ext.nsfw, ext.name)
                     ListItem(
                         headlineContent = { Text(source.name) },
+                        supportingContent = label?.let { { Text(it) } },
                         leadingContent = { ExtensionIcon(ext.icon?.asImageBitmap(), null) },
                         trailingContent = {
                             IconButton({ togglePin(source.id, pinned) }) {
@@ -364,9 +374,12 @@ private fun ExtensionsTab() {
     var removing by remember { mutableStateOf<InstalledExtension?>(null) }
 
     val adult by Rawi.settings.adultSources.state.collectAsState()
+    val kind by Rawi.settings.sourceKind.state.collectAsState()
+    val updates = pendingUpdates(installed)
+    val updating by UpdateAll.running.collectAsState()
     val installedByPkg = installed.associateBy { it.pkg }
     val available = repos.flatMap { it.extensions }
-        .filter { adult || !it.nsfw }
+        .filter { listed(it.nsfw, it.name, adult, kind) }
         .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
     val languages = available.map { it.lang }.distinct().sortedBy { if (it == "all") "" else it }
     // With no language chip tapped, the list shows the languages picked in the Sources tab.
@@ -440,11 +453,13 @@ private fun ExtensionsTab() {
                 )
             }
 
+            kindChips()
             if (installed.isNotEmpty()) {
                 item { SectionTitle("Installed") }
+                updateAllBar(updates)
                 items(installed, key = { "i-" + it.pkg }) { ext ->
                     val update = repos.flatMap { it.extensions }.firstOrNull { it.pkg == ext.pkg && it.versionCode > ext.versionCode }
-                    InstalledRow(ext, update, busy[ext.pkg] == true,
+                    InstalledRow(ext, update, busy[ext.pkg] == true || ext.pkg in updating,
                         onUpdate = { update?.let { u -> run(ext.pkg) { Rawi.extensions.install(u) } } },
                         onUninstall = { removing = ext },
                         onTrust = { run(ext.pkg) { Rawi.extensions.trust(ext) } },
@@ -520,6 +535,7 @@ private fun InstalledRow(
                 listOfNotNull(
                     languageName(ext.lang),
                     "v${ext.versionName}",
+                    kindTag(ext.nsfw, ext.name),
                     if (!ext.isPrivate) "installed as app" else null,
                     ext.error,
                 ).joinToString(" · "),
@@ -549,7 +565,7 @@ private fun AvailableRow(ext: RepoExtension, busy: Boolean, onInstall: () -> Uni
                 Text(ext.name)
             }
         },
-        supportingContent = { Text("${languageName(ext.lang)} · v${ext.versionName}") },
+        supportingContent = { Text(listOfNotNull(languageName(ext.lang), "v${ext.versionName}", kindTag(ext.nsfw, ext.name)).joinToString(" · ")) },
         leadingContent = { ExtensionIcon(null, ext.iconUrl) },
         trailingContent = {
             if (busy) CircularProgressIndicator(Modifier.size(24.dp)) else TextButton(onInstall) { Text("Install") }
@@ -563,13 +579,15 @@ private fun AddRepoDialog(onDismiss: () -> Unit) {
     var url by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add extension repo") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Paste the repo link. Rawi reads Tachiyomi and Mihon repos.")
-                OutlinedTextField(url, { url = it }, placeholder = { Text("https://…/index.min.json") }, singleLine = true)
+                OutlinedTextField(url, { url = it }, Modifier.focusRequester(focus), placeholder = { Text("https://…/index.min.json") }, singleLine = true)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -596,10 +614,82 @@ private fun AddRepoDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** Installed extensions, leaving out 18+ and mixed ones unless those are turned on. */
+/** Installed extensions, leaving out 18+ and mixed ones unless those are turned on, then as the kind filter picks. */
 @Composable
 private fun visibleExtensions(): List<InstalledExtension> {
     val all by Rawi.extensions.installed.collectAsState()
     val adult by Rawi.settings.adultSources.state.collectAsState()
-    return if (adult) all else all.filterNot { it.nsfw }
+    val kind by Rawi.settings.sourceKind.state.collectAsState()
+    return all.filter { listed(it.nsfw, it.name, adult, kind) }
+}
+
+private fun listed(nsfw: Boolean, name: String, adult: Boolean, kind: SourceKind) = if (adult) kind.shows(nsfw, name) else !nsfw
+
+/** All, regular, mixed or 18+ sources; only while 18+ and mixed sources are on. */
+private fun androidx.compose.foundation.lazy.LazyListScope.kindChips() = item {
+    val adult by Rawi.settings.adultSources.state.collectAsState()
+    val kind by Rawi.settings.sourceKind.state.collectAsState()
+    if (!adult) return@item
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SourceKind.entries.forEach { k ->
+            FilterChip(kind == k, { Rawi.settings.sourceKind.set(k) }, label = { Text(k.label) })
+        }
+    }
+}
+
+/** "Mixed" or "18+" for a source or extension of that kind, shown under its name. */
+private fun kindTag(nsfw: Boolean, name: String): String? =
+    SourceKind.contentKind(nsfw, name).takeIf { it != SourceKind.REGULAR }?.label
+
+/** Installed extensions that their repo has a newer version of (trusted ones only), with that version. */
+@Composable
+private fun pendingUpdates(installed: List<InstalledExtension>): List<Pair<InstalledExtension, RepoExtension>> {
+    val repos by Rawi.extensions.repos.collectAsState()
+    val latest = repos.flatMap { it.extensions }
+    return installed.filter { it.trusted }.mapNotNull { ext ->
+        latest.filter { it.pkg == ext.pkg && it.versionCode > ext.versionCode }.maxByOrNull { it.versionCode }?.let { ext to it }
+    }
+}
+
+/** Updates extensions one after another in the app's scope, so leaving Browse doesn't stop it. */
+private object UpdateAll {
+    val running = MutableStateFlow<Set<String>>(emptySet())
+    val failed = MutableStateFlow<List<String>>(emptyList())
+
+    fun start(list: List<Pair<InstalledExtension, RepoExtension>>) {
+        if (running.value.isNotEmpty()) return
+        running.value = list.map { it.first.pkg }.toSet()
+        failed.value = emptyList()
+        Rawi.scope.launch {
+            for ((ext, update) in list) {
+                runCatching { Rawi.extensions.install(update) }.onFailure { failed.value += ext.name }
+                running.value -= ext.pkg
+            }
+        }
+    }
+}
+
+/** "Updates for N sources" with one button for all of them, and progress while they update. */
+private fun androidx.compose.foundation.lazy.LazyListScope.updateAllBar(updates: List<Pair<InstalledExtension, RepoExtension>>) = item {
+    val running by UpdateAll.running.collectAsState()
+    val failed by UpdateAll.failed.collectAsState()
+    if (updates.isEmpty() && running.isEmpty() && failed.isEmpty()) return@item
+    ListItem(
+        headlineContent = {
+            Text(
+                when {
+                    running.isNotEmpty() -> "Updating ${running.size} source${if (running.size == 1) "" else "s"}…"
+                    updates.isNotEmpty() -> "Updates for ${updates.size} source${if (updates.size == 1) "" else "s"}"
+                    else -> "Sources updated"
+                },
+            )
+        },
+        supportingContent = if (failed.isNotEmpty()) ({ Text("Couldn't update: ${failed.joinToString()}") }) else null,
+        trailingContent = {
+            when {
+                running.isNotEmpty() -> CircularProgressIndicator(Modifier.size(20.dp))
+                updates.isNotEmpty() -> FilledTonalButton({ UpdateAll.start(updates) }) { Text("Update all") }
+            }
+        },
+    )
 }

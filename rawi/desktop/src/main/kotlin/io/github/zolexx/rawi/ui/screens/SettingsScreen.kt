@@ -99,7 +99,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
-const val DESKTOP_VERSION = "0.15"
+const val DESKTOP_VERSION = "0.15-beta"
 
 /** No offline translator on the desktop. */
 private val DESKTOP_ENGINES = listOf(TranslateEngine.GOOGLE, TranslateEngine.AI)
@@ -329,7 +329,8 @@ private fun AiRows() {
         Header("AI translator")
         ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label }
         TextRow("API key for ${provider.label}", s.aiKey(provider), hint = "Kept only on this PC", secret = true)
-        TextRow("Model", s.aiModel, hint = "Empty uses ${provider.defaultModel.ifBlank { "the service default" }}")
+        TextRow("Model", s.aiModel, hint = "Pick one below, or type its id${if (provider == AiProvider.GEMINI) " or name (like Helium)" else ""}. Empty uses ${provider.defaultModel.ifBlank { "the service default" }}")
+        AiModelTools()
         if (provider == AiProvider.LOCAL || provider == AiProvider.CUSTOM) {
             TextRow(
                 "Server address", s.aiUrl,

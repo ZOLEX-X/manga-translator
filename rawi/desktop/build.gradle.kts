@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
-version = "0.15"
+version = "0.15-beta"
 
 kotlin {
     compilerOptions {
@@ -44,6 +44,7 @@ val sharedAppFiles = setOf(
     "io/github/zolexx/rawi/ui/AppIcons.kt",
     "io/github/zolexx/rawi/ui/PageTurn.kt",
     "io/github/zolexx/rawi/ui/screens/AdultSources.kt",
+    "io/github/zolexx/rawi/ui/screens/AiModelPicker.kt",
     "io/github/zolexx/rawi/ui/screens/BrowseScreen.kt",
     "io/github/zolexx/rawi/ui/screens/UpdatesScreen.kt",
     "io/github/zolexx/rawi/ui/screens/FilterSheet.kt",

@@ -104,3 +104,27 @@ object Repos {
 
     private fun JsonObject.str(key: String) = this[key]?.jsonPrimitive?.contentOrNull
 }
+
+/** Which sources Browse lists, when 18+ and mixed sources are on. */
+enum class SourceKind(val label: String) {
+    ALL("All"),
+    REGULAR("Regular"),
+    MIXED("Mixed"),
+    ADULT("18+"),
+    ;
+
+    /** Whether a source or extension with this 18+ mark and name is listed. */
+    fun shows(nsfw: Boolean, name: String) = this == ALL || contentKind(nsfw, name) == this
+
+    companion object {
+        // shortcut: repos only mark "18+ or mixed" as one flag, so a name like Hentai or Porn counts as 18+ only and
+        // the rest as mixed; use the repo's own split if repos ever give one.
+        private val adultName = Regex("hentai|porn|xxx|nsfw|18|doujin|sex|erotic|lewd|rule ?34|hitomi|luscious|tsumino|pururin", RegexOption.IGNORE_CASE)
+
+        fun contentKind(nsfw: Boolean, name: String): SourceKind = when {
+            !nsfw -> REGULAR
+            adultName.containsMatchIn(name) -> ADULT
+            else -> MIXED
+        }
+    }
+}

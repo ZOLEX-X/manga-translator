@@ -137,6 +137,8 @@ class Settings(context: Context) {
     val syncWhat = enum("sync_what", SyncWhat.EVERYTHING)
     /** 18+ and mixed sources; off unless turned on deep in Settings > About, after a warning. */
     val adultSources = bool("adult_sources", false)
+    /** Browse: all sources, or only regular, mixed or 18+ ones (while 18+ sources are on). */
+    val sourceKind = enum("source_kind", io.github.zolexx.rawi.ext.SourceKind.ALL)
     val librarySort = enum("library_sort", LibrarySort.ADDED)
     val libraryFilter = enum("library_filter", LibraryFilter.ALL)
     val libraryPopular = bool("library_popular", true)

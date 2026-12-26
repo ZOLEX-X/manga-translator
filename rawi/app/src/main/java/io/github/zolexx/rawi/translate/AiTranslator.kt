@@ -1,7 +1,8 @@
 package io.github.zolexx.rawi.translate
 
 import android.util.Base64
-import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.network.await
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -18,6 +19,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 enum class AiProtocol { OPENAI, ANTHROPIC, GEMINI }
 
@@ -61,9 +64,9 @@ enum class AiProvider(
  * of the story, so it can fix OCR mistakes, skip sound effects and keep names and genders straight.
  */
 class AiTranslator(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val provider: AiProvider,
-    private val apiKey: String,
+    apiKey: String,
     model: String,
     baseUrl: String,
     private val targetName: String,
@@ -71,7 +74,11 @@ class AiTranslator(
     private val userGlossary: Map<String, String>,
 ) : PageTextTranslator {
 
-    private val model = model.ifBlank { provider.defaultModel }
+    private val client = aiClient(client)
+
+    // A pasted key often carries a space or line break.
+    private val apiKey = apiKey.trim()
+    private val model = AiPrompt.modelId(provider, model)
     private val baseUrl = baseUrl.ifBlank { provider.baseUrl }.trimEnd('/')
 
     override val wantsImages: Boolean get() = provider.vision
@@ -244,13 +251,47 @@ class AiTranslator(
             .joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty() }
     }
 
-    private suspend fun post(request: Request): JsonObject {
-        val text = client.newCall(request).awaitSuccess().use { it.body.string() }
-        return Json.parseToJsonElement(text).jsonObject
-    }
+    private suspend fun post(request: Request): JsonObject = aiPost(client, request)
 
     private companion object {
         val JSON = "application/json".toMediaType()
+    }
+}
+
+/**
+ * Sends a request to an AI service. A busy service (429, 500, 503) gets one more try after a pause; a refusal
+ * becomes an error carrying the service's own reason, such as "unexpected model name format".
+ */
+/** Big models can take a minute or more on a busy day (Gemini Helium took 30 to 120 s), longer than pages and sources get. */
+internal fun aiClient(client: OkHttpClient): OkHttpClient =
+    client.newBuilder().readTimeout(150, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build()
+
+internal suspend fun aiPost(client: OkHttpClient, request: Request): JsonObject {
+    repeat(2) { attempt ->
+        val (code, text) = client.newCall(request).await().use { it.code to it.body.string() }
+        if (code in 200..299) return Json.parseToJsonElement(text).jsonObject
+        if (attempt == 0 && code in setOf(429, 500, 503)) {
+            delay(2_000)
+        } else {
+            throw IOException("HTTP $code: ${AiPrompt.errorReason(text)}")
+        }
+    }
+    error("unreachable")
+}
+
+/** The models an AI service offers for chat, as (id, name), for the settings' model list. */
+object AiModels {
+    suspend fun list(client: OkHttpClient, provider: AiProvider, apiKey: String, baseUrl: String): List<Pair<String, String>> {
+        val base = baseUrl.ifBlank { provider.baseUrl }.trimEnd('/')
+        val request = Request.Builder().get().apply {
+            when (provider.protocol) {
+                AiProtocol.GEMINI -> url("$base/models?pageSize=1000").header("x-goog-api-key", apiKey)
+                AiProtocol.ANTHROPIC -> url("$base/models?limit=1000").header("x-api-key", apiKey).header("anthropic-version", "2023-06-01")
+                AiProtocol.OPENAI -> url("$base/models").apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+            }
+        }.build()
+        val root = aiPost(aiClient(client), request)
+        return AiPrompt.chatModels(provider, root)
     }
 }
 
@@ -317,6 +358,42 @@ object AiPrompt {
     fun relevantGlossary(glossary: Map<String, String>, texts: List<String>): Map<String, String> {
         val page = texts.joinToString("\n").lowercase()
         return glossary.filterKeys { it.lowercase() in page }
+    }
+
+    /**
+     * The model id to send. A name typed as shown on Google's site ("Helium", "Gemini 3.5 Flash") becomes its id
+     * ("gemini-helium", "gemini-3.5-flash"); empty means the service's default.
+     */
+    fun modelId(provider: AiProvider, typed: String): String {
+        val name = typed.trim().removePrefix("models/")
+        if (name.isEmpty()) return provider.defaultModel
+        if (provider.protocol != AiProtocol.GEMINI) return name
+        val id = name.lowercase().replace(Regex("\\s+"), "-")
+        return if (id.startsWith("gemini") || id.startsWith("gemma")) id else "gemini-$id"
+    }
+
+    /** The reason in an AI service's error answer (Google, OpenAI and Anthropic all use error.message). */
+    fun errorReason(body: String): String {
+        val message = runCatching {
+            val error = Json.parseToJsonElement(body).jsonObject["error"]
+            (error as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull ?: error?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        return (message ?: body).trim().removePrefix("* ").take(160).ifBlank { "no reason given" }
+    }
+
+    // Models a translation can't use: speech, pictures, music, agents.
+    private val notForText = Regex("tts|image|banana|lyria|robotics|transcribe|computer-use|antigravity|deep-research|embedding|audio|whisper|dall-e|moderation")
+
+    /** (id, name) of the chat models in a service's model list, best known names first. */
+    fun chatModels(provider: AiProvider, root: JsonObject): List<Pair<String, String>> {
+        val models = when (provider.protocol) {
+            AiProtocol.GEMINI -> root["models"]?.jsonArray.orEmpty().map { it.jsonObject }
+                .filter { m -> m["supportedGenerationMethods"]?.jsonArray?.any { it.jsonPrimitive.content == "generateContent" } == true }
+                .map { m -> m["name"]!!.jsonPrimitive.content.removePrefix("models/") to (m["displayName"]?.jsonPrimitive?.contentOrNull ?: "") }
+            else -> root["data"]?.jsonArray.orEmpty().map { it.jsonObject }
+                .map { m -> m["id"]!!.jsonPrimitive.content to (m["display_name"]?.jsonPrimitive?.contentOrNull ?: m["name"]?.jsonPrimitive?.contentOrNull ?: "") }
+        }
+        return models.filterNot { notForText.containsMatchIn(it.first) }.map { (id, name) -> id to name.ifBlank { id } }
     }
 
     /** "Name = translation" per line or separated by ";", as typed in settings. */

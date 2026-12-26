@@ -322,7 +322,8 @@ private fun AiRows() {
         Header("AI translator")
         ChoiceRow("AI service", s.aiProvider, AiProvider.entries) { it.label }
         TextRow("API key for ${provider.label}", s.aiKey(provider), hint = "Kept only on this phone", secret = true)
-        TextRow("Model", s.aiModel, hint = "Empty uses ${provider.defaultModel.ifBlank { "the service default" }}")
+        TextRow("Model", s.aiModel, hint = "Pick one below, or type its id${if (provider == AiProvider.GEMINI) " or name (like Helium)" else ""}. Empty uses ${provider.defaultModel.ifBlank { "the service default" }}")
+        AiModelTools()
         if (provider == AiProvider.LOCAL || provider == AiProvider.CUSTOM) {
             TextRow("Server address", s.aiUrl, hint = provider.baseUrl.ifBlank { "https://…/v1" })
         }
